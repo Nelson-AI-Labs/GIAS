@@ -33,6 +33,7 @@ from core.cache_layer.categorized_data_helpers import (
     get_species_folder,
     load_category_file,
 )
+from core.utils.json_io import write_json_atomic
 
 _PROMPT_FILE = Path(__file__).parent / "prompts" / "geo_normalization_prompt.md"
 _NORMALIZATION_PROMPT = _PROMPT_FILE.read_text(encoding="utf-8")
@@ -328,8 +329,7 @@ class GeoNormalizationService:
                 'category_name': category_name,
                 'fields': fields,
             }
-            with open(category_path, 'w', encoding='utf-8') as f:
-                json.dump(content, f, indent=2, ensure_ascii=False)
+            write_json_atomic(category_path, content)
             return True
         except (IOError, OSError) as e:
             print(f"Error saving category file: {e}")

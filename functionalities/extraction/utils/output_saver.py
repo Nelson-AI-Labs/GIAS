@@ -14,6 +14,7 @@ Directory structure:
         removed_fields_morphological_traits_{timestamp}.json
 """
 
+import threading
 import json
 import re
 from datetime import datetime
@@ -21,6 +22,9 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 from core.utils.cache_manager import get_extracted_data_dir
+from core.utils.json_io import write_json_atomic
+
+_SOURCES_METADATA_LOCK = threading.Lock()
 
 
 def _sanitize_folder_name(title: str, max_length: int = 60) -> str:
@@ -163,8 +167,7 @@ def save_extraction_output(
     }
 
     # Save to file
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(output_data, f, indent=2, ensure_ascii=False)
+    write_json_atomic(filepath, output_data)
 
     print(f"Saved {extraction_type} extraction output to: {filepath}")
 
@@ -219,20 +222,23 @@ def update_sources_metadata(
     species_dir.mkdir(parents=True, exist_ok=True)
     metadata_path = species_dir / "sources_metadata.json"
 
-    # Load existing store or start fresh
-    store: Dict[str, Any] = {}
-    if metadata_path.exists():
-        try:
-            with open(metadata_path, encoding='utf-8') as f:
-                store = json.load(f)
-        except Exception as e:
-            print(f"WARNING output_saver: Could not read sources_metadata.json — starting fresh: {e}")
+    # Topic extractions run on worker threads and share this file: without the
+    # lock two threads read the same old store and the second write drops the
+    # first one's source (#41).
+    with _SOURCES_METADATA_LOCK:
+        # Load existing store or start fresh
+        store: Dict[str, Any] = {}
+        if metadata_path.exists():
+            try:
+                with open(metadata_path, encoding='utf-8') as f:
+                    store = json.load(f)
+            except Exception as e:
+                print(f"WARNING output_saver: Could not read sources_metadata.json — starting fresh: {e}")
 
-    # Only write if this source is not already present (idempotent per source)
-    if source_id not in store:
-        store[source_id] = citation_data
-        try:
-            with open(metadata_path, 'w', encoding='utf-8') as f:
-                json.dump(store, f, indent=2, ensure_ascii=False)
-        except Exception as e:
-            print(f"WARNING output_saver: Could not write sources_metadata.json: {e}")
+        # Only write if this source is not already present (idempotent per source)
+        if source_id not in store:
+            store[source_id] = citation_data
+            try:
+                write_json_atomic(metadata_path, store)
+            except Exception as e:
+                print(f"WARNING output_saver: Could not write sources_metadata.json: {e}")

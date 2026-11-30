@@ -14,7 +14,6 @@ APIs run per search term:
   - Tavily:            grey literature, institutional reports, government sites
 """
 
-import json
 import logging
 import warnings
 from datetime import datetime
@@ -42,6 +41,7 @@ from core.registries.topic_registry import StandardTopicRegistry
 
 # Import session-aware cache manager
 from core.utils.cache_manager import get_search_results_dir
+from core.utils.json_io import write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -553,8 +553,7 @@ def _write_cache_file(
         "total_results": len(results),
         "results": results,
     }
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(cache_data, f, indent=2, ensure_ascii=False)
+    write_json_atomic(filepath, cache_data)
 
 
 # ============================================================================

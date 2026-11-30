@@ -51,6 +51,7 @@ import json
 import os
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Union
+from core.utils.json_io import write_json_atomic
 
 # ============================================================================
 # CONSTANTS
@@ -1193,8 +1194,7 @@ def save_categorized_data_by_id(
         }
 
         manifest_path = species_folder / MANIFEST_FILENAME
-        with open(manifest_path, 'w', encoding='utf-8') as f:
-            json.dump(manifest, f, indent=2, ensure_ascii=False)
+        write_json_atomic(manifest_path, manifest)
 
         # Save each category to its own file (only non-empty ones)
         # Supports custom topics via fallback filename derivation
@@ -1205,8 +1205,7 @@ def save_categorized_data_by_id(
                 'category_name': category_name,
                 'fields': categorized_fields[category_name]
             }
-            with open(category_path, 'w', encoding='utf-8') as f:
-                json.dump(category_content, f, indent=2, ensure_ascii=False)
+            write_json_atomic(category_path, category_content)
 
         return True
 

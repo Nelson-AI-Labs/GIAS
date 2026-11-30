@@ -21,6 +21,7 @@ from functionalities.extraction.utils.json_parser import recover_json_from_respo
 from functionalities.extraction.utils.tool_args import coerce_tool_args
 from functionalities.extraction.utils.prompt_loader import format_synonym_note
 from core.services.species_context_service import get_wrong_species
+from core.utils.json_io import write_json_atomic
 
 if TYPE_CHECKING:
     from functionalities.extraction.utils.paragraph_resolver import ParagraphResolver
@@ -494,8 +495,7 @@ class ExtractionVerificationAgent:
             }
 
             # Save to file
-            with open(filepath, 'w', encoding='utf-8') as f:
-                json.dump(output_data, f, indent=2, ensure_ascii=False)
+            write_json_atomic(filepath, output_data)
 
             halluc_count = len(removed_hallucinations)
             species_count = len(removed_wrong_species)

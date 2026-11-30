@@ -153,8 +153,7 @@ class JSONCategorizationService:
             }
             categorized_dir = self.cache_manager.categorized_data_dir()
             output_path = os.path.join(categorized_dir, f"{universal_id}_categorized.json")
-            with open(output_path, 'w', encoding='utf-8') as f:
-                json.dump(empty_output, f, indent=2, ensure_ascii=False)
+            write_json_atomic(output_path, empty_output)
             return {"categorized_path": output_path, "categorization_status": "no_data"}
 
         # Process each source
@@ -422,8 +421,7 @@ class JSONCategorizationService:
         categorized_dir = self.cache_manager.categorized_data_dir()
         filepath = os.path.join(categorized_dir, filename)
 
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        write_json_atomic(filepath, data)
 
         return filepath
 
@@ -433,6 +431,7 @@ class JSONCategorizationService:
 # ============================================================================
 
 from haystack import component
+from core.utils.json_io import write_json_atomic
 
 @component
 class CategorizationComponent:
