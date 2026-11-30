@@ -287,6 +287,27 @@ def fetch_next_batch(
 # DEDUPLICATION HELPERS
 # ============================================================================
 
+_DOI_PREFIXES = ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:")
+
+
+def normalize_doi(doi: Optional[str]) -> Optional[str]:
+    """
+    Canonical form of a DOI for comparison, or None.
+
+    DOIs are case-insensitive, and the search APIs format them differently:
+    OpenAlex returns lower case, Semantic Scholar often upper case, some add a
+    doi.org prefix. Without this the same paper is listed twice (#80).
+    """
+    if not doi:
+        return None
+    d = str(doi).strip().lower()
+    for prefix in _DOI_PREFIXES:
+        if d.startswith(prefix):
+            d = d[len(prefix):]
+            break
+    return d or None
+
+
 def find_existing_source(
     url: str,
     doi: Optional[str],
@@ -300,9 +321,10 @@ def find_existing_source(
     """
     if url and url in all_sources:
         return all_sources[url]
-    if doi:
+    key = normalize_doi(doi)
+    if key:
         for s in all_sources.values():
-            if s.get("doi") == doi:
+            if normalize_doi(s.get("doi")) == key:
                 return s
     return None
 

@@ -37,6 +37,7 @@ from functionalities.source_finding.api.openalex_search import openalex_search_j
 from functionalities.source_finding.api.doaj_search import doaj_search_json
 from functionalities.source_finding.api.google_scholar_search import google_scholar_search_json
 from functionalities.source_finding.agents.relevance_filter import score_relevance
+from functionalities.source_finding.paginated_fetch import normalize_doi
 from core.registries.topic_registry import StandardTopicRegistry
 
 # Import session-aware cache manager
@@ -510,7 +511,7 @@ def _deduplicate(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return entry
 
     for result in results:
-        doi = result.get("doi")
+        doi = normalize_doi(result.get("doi"))
         url = result.get("url") or ""
 
         if doi:
