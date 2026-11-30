@@ -19,6 +19,7 @@ distribution map and report generation without re-running normalization.
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from functionalities.extraction.utils.json_parser import recover_json_array_from_response
@@ -42,6 +43,28 @@ _CHUNK_CHAR_BUDGET = 3000
 
 # Single-status precedence when unioning chunk results for the same country.
 _STATUS_PRIORITY = {"NATIVE": 3, "INTRODUCED": 2, "UNCERTAIN": 1}
+
+# The small model sometimes answers "no countries" for text that names one
+# outright (#87, ~1 in 5 on "Brazil"). A deterministic name check decides
+# whether that empty answer deserves one retry. Names come from the map's own
+# country list; papers often use shorter forms than the GeoJSON names.
+_GEOJSON_PATH = Path(__file__).resolve().parents[1] / "assets" / "world_countries.geojson"
+_COUNTRY_ALIASES = ("United States", "USA", "U.S.", "UK", "Great Britain", "England",
+                    "Scotland", "Wales", "Northern Ireland", "Tanzania")
+
+
+@lru_cache(maxsize=1)
+def _country_name_pattern() -> "re.Pattern":
+    with open(_GEOJSON_PATH, encoding="utf-8") as f:
+        names = {feat["properties"]["name"] for feat in json.load(f)["features"]
+                 if feat.get("properties", {}).get("name")}
+    alternatives = sorted(names | set(_COUNTRY_ALIASES), key=len, reverse=True)
+    # Letter lookarounds instead of \b, so "U.S." also matches before a space.
+    return re.compile(r"(?<![A-Za-z])(?:" + "|".join(map(re.escape, alternatives)) + r")(?![A-Za-z])")
+
+
+def _names_a_country(text: str) -> bool:
+    return bool(_country_name_pattern().search(text))
 
 
 def _chunk_texts(parts: List[str], budget: int = _CHUNK_CHAR_BUDGET) -> List[str]:
@@ -199,7 +222,12 @@ class GeoNormalizationService:
             prompt = _NORMALIZATION_PROMPT.replace("[COMBINED_TEXT]", text)
             messages = [ChatMessage.from_user(prompt)]
             response = self._generator.run(messages=messages)
-            return _parse_llm_response(response['replies'][0].text)
+            result = _parse_llm_response(response['replies'][0].text)
+            if not result and _names_a_country(text):
+                print("[GeoNormalizer] no countries returned although the text names one; retrying once")
+                response = self._generator.run(messages=messages)
+                result = _parse_llm_response(response['replies'][0].text)
+            return result
         except Exception as e:
             print(f"LLM call failed: {e}")
             return []
@@ -243,31 +271,33 @@ class GeoNormalizationService:
         if 'normalized_countries' not in distribution_fields:
             text_parts = _collect_text_from_fields(distribution_fields)
             if text_parts:
+                # Stored even when empty: an unstored [] made every later call repeat the
+                # LLM lookup, and the log claimed "up to date" (#87).
                 normalized = self._run_normalization_chunked(text_parts)
-                if normalized:
-                    distribution_fields['normalized_countries'] = [{
-                        'value': normalized,
-                        'data_type': 'list',
-                        'source': 'AI-normalization',
-                        'categorization_method': 'ai',
-                    }]
-                    changed = True
-                    print(f"normalized_countries: {len(normalized)} countries.", end=" ")
+                distribution_fields['normalized_countries'] = [{
+                    'value': normalized,
+                    'data_type': 'list',
+                    'source': 'AI-normalization',
+                    'categorization_method': 'ai',
+                }]
+                changed = True
+                print(f"normalized_countries: {len(normalized)} countries.", end=" ")
 
         # --- Research-extracted (paper) free-text → extracted_distribution (recompute on change) ---
         research_parts, research_count = _collect_research_text(distribution_fields)
         if research_parts and research_count != _stored_research_count(distribution_fields):
+            # Stored even when empty (e.g. facts that only say "South America"), with the
+            # entry count, so the next merge without new research facts skips the call.
             extracted = self._run_normalization_chunked(research_parts)
-            if extracted:
-                distribution_fields['extracted_distribution'] = [{
-                    'value': extracted,
-                    'data_type': 'list',
-                    'source': 'AI-normalization (research)',
-                    'categorization_method': 'ai',
-                    'research_entry_count': research_count,
-                }]
-                changed = True
-                print(f"extracted_distribution: {len(extracted)} countries from {research_count} research entries.", end=" ")
+            distribution_fields['extracted_distribution'] = [{
+                'value': extracted,
+                'data_type': 'list',
+                'source': 'AI-normalization (research)',
+                'categorization_method': 'ai',
+                'research_entry_count': research_count,
+            }]
+            changed = True
+            print(f"extracted_distribution: {len(extracted)} countries from {research_count} research entries.", end=" ")
 
         if not changed:
             print("up to date, nothing to do")
