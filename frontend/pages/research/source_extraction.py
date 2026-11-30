@@ -26,6 +26,7 @@ from core.utils.session_context import get_session_id
 from functionalities.extraction.merge_engine import merge_extracted_data_dict
 from core.cache_layer.categorized_data_helpers import load_categorized_data_by_id, save_categorized_data_by_id
 from core.cache_layer.cache_cleanup import delete_source_cache
+from core.services.geo_normalizer import GeoNormalizationService
 
 # Executor for PDF fetch, analysis, and extraction workers.
 _EXECUTOR = ThreadPoolExecutor(max_workers=4)
@@ -1153,6 +1154,10 @@ def _run_source_merge(source: dict, universal_id: str):
         return
 
     save_categorized_data_by_id(universal_id, categorized_data)
+
+    # Merged paper facts may name countries; rebuild the literature layer of the
+    # distribution map. No-op (no LLM call) when the research-entry count is unchanged.
+    GeoNormalizationService().normalize_distribution(universal_id)
 
     # Accumulate per-topic deltas so the Report page can show ▴ +N badges
     # and the KB-updated banner.

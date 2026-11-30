@@ -10,7 +10,7 @@ category and normalizes them to ISO-2 codes with establishment status.
 
 Called after data is written to cache by both:
   - data aggregation pipeline (core/services/categorize_to_json.py)
-  - extraction merge pipeline (functionalities/extraction/merge_engine.py)
+  - per-source research merge (frontend/pages/research/source_extraction.py::_run_source_merge)
 
 The result is written as a `normalized_countries` field back into the
 distribution_and_status.json category file, making it available to the
