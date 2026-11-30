@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 import streamlit as st
 
 from frontend.pages.research.source_extraction import study_state, render_study_panel, _render_pdf_preview, _auto_pdf_filename
+from functionalities.source_finding.paginated_fetch import all_sources_key
 
 logger = logging.getLogger(__name__)
 
@@ -288,9 +289,9 @@ def show_sources_grid() -> None:
     # to avoid RuntimeError: dictionary changed size during iteration.
     pending = research_state.pop('_pending_sources', [])
     for src in pending:
-        url = src.get('url', '')
-        if url and url not in research_state['all_sources']:
-            research_state['all_sources'][url] = src
+        key = all_sources_key(src)
+        if key not in research_state['all_sources']:
+            research_state['all_sources'][key] = src
 
     all_sources = research_state['all_sources']
     research_sources = {k: v for k, v in all_sources.items() if not v.get('is_dcp_source')}

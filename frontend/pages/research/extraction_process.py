@@ -11,7 +11,7 @@ from pathlib import Path
 import streamlit as st
 from core.utils.species_name_utils import standardize_species_name
 from functionalities.source_finding.pipeline import run_source_finding_pipeline
-from functionalities.source_finding.paginated_fetch import find_existing_source
+from functionalities.source_finding.paginated_fetch import find_existing_source, all_sources_key
 from functionalities.extraction.pipelines.standard_pipeline import run_source_extraction_pipeline, run_context_extraction_for_source
 from functionalities.extraction.pipelines.custom_pipeline import run_prompt_generation, run_custom_topic_extraction, generate_custom_search_terms
 from functionalities.extraction.utils.prompt_loader import prompt_exists
@@ -179,7 +179,7 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                             existing['source_api'] = existing_api
                     else:
                         # New source — spread all pipeline fields, then add frontend-managed fields
-                        research_state['all_sources'][url] = {
+                        new_source = {
                             **source,
                             'id': str(uuid.uuid4()),
                             'title': source.get('title', 'No title'),
@@ -190,6 +190,8 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                             'uploaded_pdf': None,
                             'pdf_filename': None
                         }
+                        key = all_sources_key(new_source)
+                        research_state['all_sources'][key] = new_source
 
                         # Update research source count for this topic
                         # Defensive: ensure topic exists in topic_sources
@@ -203,7 +205,7 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                                 'dashboard_card': None
                             }
 
-                        research_state['topic_sources'][topic]['research_source_urls'].append(url)
+                        research_state['topic_sources'][topic]['research_source_urls'].append(key)
                         research_state['topic_sources'][topic]['research_count'] += 1
 
                         # Recalculate total instead of incrementing to preserve dcp_count

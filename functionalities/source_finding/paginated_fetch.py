@@ -329,6 +329,15 @@ def find_existing_source(
     return None
 
 
+def all_sources_key(source: Dict[str, Any]) -> str:
+    """
+    Key for research_state['all_sources']: the URL, or the source's own id when
+    it has none. Keying URL-less sources by '' made each one overwrite the
+    previous, and "Find more sources" dropped them altogether (#60).
+    """
+    return source.get("url") or f"nourl_{source['id']}"
+
+
 def _maybe_add(
     source: Dict[str, Any],
     existing: Dict[str, Any],
@@ -346,7 +355,7 @@ def _maybe_add(
     for s in accumulator:
         if url and s.get("url") == url:
             return
-        if doi and s.get("doi") == doi:
+        if doi and normalize_doi(s.get("doi")) == normalize_doi(doi):
             return
 
     accumulator.append(source)
