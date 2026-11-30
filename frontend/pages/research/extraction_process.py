@@ -233,6 +233,7 @@ def extract_single_topic(
     custom_topics: list,
     extracted_data_dir: Path = None,
     session_id: str = None,
+    synonym_list: list = None,
     progress_callback=None
 ) -> dict:
     """
@@ -249,6 +250,7 @@ def extract_single_topic(
         universal_id: Universal species ID
         custom_topics: List of custom topic names (for routing to correct pipeline)
         extracted_data_dir: Pre-resolved session-specific extracted data directory
+        synonym_list: All valid name variants for this species (read on main thread)
 
     Returns:
         Dict with source_title, topic, status, fields_extracted, error, output_file
@@ -266,7 +268,8 @@ def extract_single_topic(
                 universal_id=universal_id,
                 save_output=True,
                 extracted_data_dir=extracted_data_dir,
-                session_id=session_id
+                session_id=session_id,
+                synonym_list=synonym_list
             )
         else:
             result = run_source_extraction_pipeline(
@@ -279,6 +282,7 @@ def extract_single_topic(
                 save_output=True,
                 extracted_data_dir=extracted_data_dir,
                 session_id=session_id,
+                synonym_list=synonym_list,
                 progress_callback=progress_callback
             )
 

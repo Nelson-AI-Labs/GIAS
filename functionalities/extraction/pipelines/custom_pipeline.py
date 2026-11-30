@@ -319,7 +319,8 @@ def run_custom_topic_extraction(
             source_id=source_metadata.get('id', 'unknown'),
             source_title=source_metadata.get('title', ''),
             extracted_data_dir=extracted_data_dir,
-            session_id=session_id
+            session_id=session_id,
+            synonym_list=synonym_list or []
         )
 
         verified_data = verification_result.get("verified_data", {})

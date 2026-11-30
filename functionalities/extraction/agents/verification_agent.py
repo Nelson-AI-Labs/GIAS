@@ -12,13 +12,14 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, TYPE_CHECKING
 from haystack import component
 from haystack.dataclasses import ChatMessage
 
 from functionalities.extraction.utils.output_saver import get_source_folder
 from functionalities.extraction.utils.json_parser import recover_json_from_response
 from functionalities.extraction.utils.tool_args import coerce_tool_args
+from functionalities.extraction.utils.prompt_loader import format_synonym_note
 from core.services.species_context_service import get_wrong_species
 
 if TYPE_CHECKING:
@@ -79,6 +80,7 @@ class ExtractionVerificationAgent:
         extracted_data_dir: Optional[Path] = None,
         session_id: Optional[str] = None,
         paragraph_resolver: Optional[Any] = None,  # ParagraphResolver; typed as Any to avoid circular import
+        synonym_list: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Verify extracted data against source text.
@@ -93,6 +95,7 @@ class ExtractionVerificationAgent:
             source_title: Source title (for per-source folder naming)
             extracted_data_dir: Pre-resolved extracted data directory (for thread safety)
             session_id: Explicit session ID for species context cache path
+            synonym_list: All valid name variants for this species (from species_resolver)
 
         Returns:
             Dict containing:
@@ -207,7 +210,8 @@ class ExtractionVerificationAgent:
             species_name=species_name,
             research_topic=research_topic,
             universal_id=universal_id or "",
-            session_id=session_id
+            session_id=session_id,
+            synonym_list=synonym_list,
         )
 
         try:
@@ -400,7 +404,8 @@ class ExtractionVerificationAgent:
         species_name: str,
         research_topic: str,
         universal_id: str = "",
-        session_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        synonym_list: Optional[List[str]] = None,
     ) -> str:
         """Build verification prompt. Each field shows its verbatim passage and reasoning.
         Value == passage by construction — no separate value line needed."""
@@ -433,6 +438,7 @@ class ExtractionVerificationAgent:
 
         return (
             self._prompt_template
+            .replace("[SYNONYM_NOTE]", format_synonym_note(species_name, synonym_list))
             .replace("[SPECIES_NAME]", species_name)
             .replace("[RESEARCH_TOPIC]", research_topic)
             .replace("[OTHER_SPECIES_1]", other_species_1)

@@ -64,9 +64,6 @@ If yes → it's a biological trait. If no → it's not.
 
 Every extracted fact must be explicitly about **[SPECIES_NAME]** (the species you're researching), not about other species mentioned in the document.
 
-**The target species may appear under any of these valid name variants:** [SYNONYM_LIST]
-All of these refer to the same species. Treat information attributed to any of these names as information about **[SPECIES_NAME]**.
-
 ### When Documents Discuss Multiple Species
 
 Research papers often mention other species for:

@@ -28,7 +28,7 @@ from core.registries.topic_registry import StandardTopicRegistry
 from core.registries.context_registry import ContextPromptRegistry
 from core.services.species_context_service import get_wrong_species
 from functionalities.extraction.utils.json_parser import parse_and_validate_extraction
-from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback
+from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback, format_synonym_note
 from functionalities.extraction.utils.paragraph_resolver import ParagraphResolver
 from functionalities.extraction.utils.tool_args import coerce_tool_args
 
@@ -338,26 +338,24 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
         # Load topic-specific prompt
         prompt_template = self._load_prompt_for_topic(research_topic)
 
-        # Build synonym string — italicised list for prompt readability
-        if synonym_list and len(synonym_list) > 1:
-            synonym_str = ", ".join(f"*{s}*" for s in synonym_list)
-        else:
-            synonym_str = f"*{species_name}*"
-
-        # Inject species name, synonyms, and wrong-species examples into the template
+        # Inject species name and wrong-species examples into the template
         wrong_species = get_wrong_species(species_name, universal_id, session_id=session_id) if universal_id else {}
         prompt_template = prompt_template.replace("[SPECIES_NAME]", species_name)
-        prompt_template = prompt_template.replace("[SYNONYM_LIST]", synonym_str)
         prompt_template = prompt_template.replace("[OTHER_SPECIES_1]", wrong_species.get("other_species_1", "[OTHER_SPECIES_1]"))
         prompt_template = prompt_template.replace("[OTHER_SPECIES_2]", wrong_species.get("other_species_2", "[OTHER_SPECIES_2]"))
 
         # Format search terms
         search_terms_str = ", ".join(f'"{term}"' for term in search_terms)
 
+        # In the shared header (not per-topic prompt files) so every standard and
+        # custom topic sees the synonyms.
+        synonym_note = format_synonym_note(species_name, synonym_list)
+        synonym_block = f"\n{synonym_note}\n" if synonym_note else ""
+
         # Build complete prompt — no JSON response block needed; the LLM responds
         # via find_passage tool calls rather than a freeform JSON reply.
         prompt = f"""You are extracting information about **{species_name}** for the research topic: **{research_topic}**.
-
+{synonym_block}
 **Search Terms Used to Find This Source:** {search_terms_str}
 
 ---

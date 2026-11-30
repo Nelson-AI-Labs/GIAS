@@ -200,6 +200,7 @@ def run_source_extraction_pipeline(
         save_output: Whether to save extracted data to file
         extracted_data_dir: Pre-resolved extracted data directory (for thread safety)
         session_id: Session ID captured on main thread (avoids thread context loss)
+        synonym_list: All valid name variants for this species (extraction + verification prompts)
 
     Returns:
         Dict containing:
@@ -250,6 +251,7 @@ def run_source_extraction_pipeline(
                     "source_title": source_title,
                     "extracted_data_dir": extracted_data_dir,
                     "session_id": session_id,
+                    "synonym_list": synonym_list,
                 },
                 "output_saver": {
                     "universal_id": universal_id,

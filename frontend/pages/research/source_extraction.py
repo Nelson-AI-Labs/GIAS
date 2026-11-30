@@ -847,6 +847,8 @@ def _submit_topic_extraction(source: dict, source_key: str, topics: list):
 
     universal_id = st.session_state.get('universal_id', 'unknown_id')
     session_id = get_session_id()
+    # Read on the main thread: the background worker has no session_state access.
+    synonym_list = st.session_state.get('synonyms_searched', [])
     research_state = st.session_state.research_state
     custom_topics = research_state.get('custom_topics', [])
 
@@ -867,12 +869,12 @@ def _submit_topic_extraction(source: dict, source_key: str, topics: list):
     _EXECUTOR.submit(
         _bg_extraction_worker,
         source, ready_topics, species_name, universal_id,
-        custom_topics, extracted_data_dir, session_id
+        custom_topics, extracted_data_dir, session_id, synonym_list
     )
 
 
 def _bg_extraction_worker(source, topics, species_name, universal_id,
-                          custom_topics, extracted_data_dir, session_id):
+                          custom_topics, extracted_data_dir, session_id, synonym_list):
     try:
         source_metadata = {
             'id': source.get('id', 'unknown'),
@@ -905,6 +907,7 @@ def _bg_extraction_worker(source, topics, species_name, universal_id,
                     custom_topics=custom_topics,
                     extracted_data_dir=extracted_data_dir,
                     session_id=session_id,
+                    synonym_list=synonym_list,
                     progress_callback=_step
                 ): topic
                 for topic in topics
