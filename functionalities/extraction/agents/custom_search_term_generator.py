@@ -54,9 +54,15 @@ class SearchTermGeneratorAgent:
         # Use Mistral to generate search terms
         messages = [ChatMessage.from_user(prompt)]
         result = self.generator.run(messages=messages)
-        
+
+        # An empty completion (rate limit, filtered output) has no replies (#44).
+        replies = result.get("replies") or []
+        if not replies or not replies[0].text:
+            print(f"[CustomSearchTerms] Empty LLM reply for '{research_topic}'; no search terms generated")
+            return {"search_terms": [], "research_topic": research_topic, "species_name": species_name}
+
         # Parse response into list
-        response = result["replies"][0].text.strip()
+        response = replies[0].text.strip()
         search_terms = [s.strip() for s in response.split('\n') if s.strip()]
         
         # Remove duplicates while preserving order

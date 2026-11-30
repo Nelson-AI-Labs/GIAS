@@ -129,9 +129,10 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                 normalized_topic_key = StandardTopicRegistry.normalize_topic_name(topic)
                 search_terms = StandardTopicRegistry.get_search_terms(normalized_topic_key)
 
-                if not search_terms:
-                    st.warning(f"No search terms found for topic '{topic}'. Skipping.")
-                    continue
+            # Custom topics can come back empty too (empty LLM reply, #44).
+            if not search_terms:
+                st.warning(f"No search terms found for topic '{topic}'. Skipping.")
+                continue
 
             # Mark topic as researched before the pipeline call so it's locked
             # even if the run errors out — Reset is the retry path.

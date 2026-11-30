@@ -60,9 +60,13 @@ def recover_json_from_response(response_text: str) -> Tuple[Dict[str, Any], List
     parsed_data = None
 
     # Approach 1: Direct parse
+    # Callers expect a dict; a valid JSON array or scalar falls through to the
+    # next strategy instead of being returned as-is (#38).
     try:
         parsed_data = json.loads(response_text)
-        return parsed_data, []  # Success!
+        if isinstance(parsed_data, dict):
+            return parsed_data, []  # Success!
+        parse_errors.append(f"Direct parse: got {type(parsed_data).__name__}, expected object")
     except json.JSONDecodeError as e:
         parse_errors.append(f"Direct parse: {str(e)}")
 
@@ -76,7 +80,8 @@ def recover_json_from_response(response_text: str) -> Tuple[Dict[str, Any], List
             # Fix trailing commas again
             json_substring = re.sub(r',(\s*[}\]])', r'\1', json_substring)
             parsed_data = json.loads(json_substring)
-            return parsed_data, parse_errors  # Success!
+            if isinstance(parsed_data, dict):
+                return parsed_data, parse_errors  # Success!
     except json.JSONDecodeError as e:
         parse_errors.append(f"Substring extraction: {str(e)}")
 

@@ -260,8 +260,10 @@ class DataExtractionAgent:
             if args is None:
                 continue
             field_name = (args.get("field_name") or f"field_{len(extracted_data)}").strip()
-            reasoning = args.get("reasoning", "").strip()
-            llm_value = args.get("value", "").strip()
+            # The model can send null (or a number) for these; one such tool call
+            # must not fail the whole topic for this source (#37).
+            reasoning = str(args.get("reasoning") or "").strip()
+            llm_value = str(args.get("value") or "").strip()
 
             raw = find_passage_tool.invoke(**args)
             passage = json.loads(raw)
