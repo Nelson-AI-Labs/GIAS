@@ -11,10 +11,11 @@ Requirements:
     pip install pymupdf pypdf
 
 Two modes, chosen with the GIAS_PDF_CONVERTER environment variable:
-- "text" (default): the PDF's own text layer via pymupdf / pypdf.
-- "ocr": Mistral OCR, which also handles scanned pages, keeps reading order and
-  returns tables as markdown (#83 experiment). Falls back to "text" if the OCR
-  call fails, so a paper is never lost to OCR.
+- "ocr" (default): Mistral OCR, which also handles scanned pages, keeps reading
+  order and returns tables as markdown. Measured on the quality fixtures (#83):
+  must-find facts 36% -> 46%, all expected facts 32% -> 45% versus "text".
+  Falls back to "text" if the OCR call fails, so a paper is never lost to OCR.
+- "text": the PDF's own text layer via pymupdf / pypdf, no API call.
 Both modes produce the same "## Page N" structure the paragraph resolver uses.
 """
 
@@ -38,7 +39,7 @@ _IMAGE_REF = re.compile(r"!\[[^\]]*\]\([^)]*\)")  # OCR image placeholders: ![im
 
 
 def _converter_mode() -> str:
-    return os.environ.get("GIAS_PDF_CONVERTER", "text").strip().lower()
+    return os.environ.get("GIAS_PDF_CONVERTER", "ocr").strip().lower()
 
 
 # Each research topic runs its own pipeline and converts the same PDF again; keep
