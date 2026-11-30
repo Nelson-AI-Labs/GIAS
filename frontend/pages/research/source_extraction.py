@@ -1098,7 +1098,14 @@ def _render_source_merge_button(source: dict, source_key: str):
         st.caption(":material/check_circle: Facts merged into dashboard")
         return
 
+    # Results arrive per topic while the worker is still running. Merging then would
+    # mark the source merged and silently drop the topics that finish later (#86).
+    still_extracting = source.get('_extraction_status') == 'running'
+    if still_extracting:
+        st.caption(":material/hourglass_top: Merge becomes available once all topics are extracted.")
+
     if st.button("Merge into dashboard", key=f"merge_source_{source_id}", type="primary", icon=":material/check:",
+                 disabled=still_extracting,
                  help="Add approved facts from this source to the species dashboard"):
         with st.spinner("Merging..."):
             _run_source_merge(source, universal_id)
