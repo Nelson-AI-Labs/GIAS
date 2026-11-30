@@ -9,7 +9,6 @@ This package is organized into focused modules:
 - data_loaders: JSON loading and cache utilities
 - species_data: Core data retrieval functions for species information (implementations)
 - image_fetchers: Image retrieval from Wikipedia, GBIF, etc.
-- conflict_detection: Data conflict detection and display utilities
 - dashboard_tools: Main facade (imports from above modules for backward compatibility)
 """
 
@@ -24,13 +23,6 @@ from core.dashboard.data_loaders import (
 from core.dashboard.image_fetchers import (
     get_species_image_url,
     fetch_wikipedia_image,
-)
-
-from core.dashboard.conflict_detection import (
-    detect_conflicts,
-    check_data_categories,
-    aggregate_distribution_by_status,
-    prepare_conflict_display_data,
 )
 
 # Re-export species data functions for convenience

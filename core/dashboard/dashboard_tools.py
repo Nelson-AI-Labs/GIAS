@@ -10,7 +10,6 @@ This module is the main entry point for dashboard data functions.
 For better organization, core functions have been split into submodules:
 - data_loaders.py: JSON loading and cache utilities
 - image_fetchers.py: Image retrieval functions
-- conflict_detection.py: Data conflict detection utilities
 - species_data.py: Species data retrieval functions (actual implementations)
 
 All functions are re-exported here for backward compatibility.
@@ -29,13 +28,6 @@ from core.dashboard.data_loaders import (
 from core.dashboard.image_fetchers import (
     get_species_image_url,
     fetch_wikipedia_image,
-)
-
-from core.dashboard.conflict_detection import (
-    detect_conflicts,
-    check_data_categories,
-    aggregate_distribution_by_status,
-    prepare_conflict_display_data,
 )
 
 # Species data accessors
@@ -70,10 +62,6 @@ __all__ = [
     'get_species_image_url',
     'fetch_wikipedia_image',
     # Conflict detection
-    'detect_conflicts',
-    'check_data_categories',
-    'aggregate_distribution_by_status',
-    'prepare_conflict_display_data',
     # Species data functions
     'get_taxonomic_data',
     'get_distribution_data',
