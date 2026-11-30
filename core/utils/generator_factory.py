@@ -26,7 +26,6 @@ from haystack_integrations.components.generators.mistral import MistralChatGener
 
 from core.utils.config_loader import get_api_key, get_project_root
 
-_MISTRAL_API_KEY = get_api_key("MISTRAL_API_KEY")
 _merged_config: dict | None = None
 
 
@@ -103,8 +102,10 @@ def create_generator(agent_name: str) -> Any:
     if "max_tokens" in agent_cfg:
         generation_kwargs["max_tokens"] = agent_cfg["max_tokens"]
 
+    # Read on use, not at import: a missing key used to make every module that
+    # imports this file fail to load, even ones that never call an LLM (#2).
     return MistralChatGenerator(
-        api_key=Secret.from_token(_MISTRAL_API_KEY),
+        api_key=Secret.from_token(get_api_key("MISTRAL_API_KEY")),
         model=model,
         generation_kwargs=generation_kwargs,
     )

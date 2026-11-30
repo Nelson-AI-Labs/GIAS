@@ -23,7 +23,22 @@ from functionalities.extraction.utils.json_parser import recover_json_from_respo
 
 logger = logging.getLogger(__name__)
 
-_generator = create_generator("relevance_filter")
+# Created on first use: building it at import let a missing key or config take
+# down the whole source-finding package, and made the "no generator" fallback in
+# score_relevance() unreachable (#46).
+_generator = None
+_generator_unavailable = False
+
+
+def _get_generator():
+    global _generator, _generator_unavailable
+    if _generator is None and not _generator_unavailable:
+        try:
+            _generator = create_generator("relevance_filter")
+        except Exception as e:
+            logger.warning("Relevance filter: could not create generator (%s)", e)
+            _generator_unavailable = True
+    return _generator
 
 _PROMPT_TEMPLATE = """\
 You are a research paper relevance classifier.
@@ -94,7 +109,7 @@ def score_relevance(
 
     Strips _abstract from all results before returning regardless of outcome.
     """
-    if _generator is None:
+    if _get_generator() is None:
         logger.warning("Relevance filter: generator not available, skipping scoring")
         for r in results:
             r.pop("_abstract", None)
@@ -183,7 +198,7 @@ def _score_single(
 
     try:
         messages = [ChatMessage.from_user(prompt)]
-        response = _generator.run(messages=messages)
+        response = _get_generator().run(messages=messages)
         content = response["replies"][0].text
 
         parsed, _ = recover_json_from_response(content)
