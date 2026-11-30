@@ -8,7 +8,6 @@ Primary academic source finder with citation-based quality signals across all di
 
 import html
 import re
-import time
 import requests
 from typing import Dict, Any, Optional
 from urllib.parse import urlparse
@@ -19,6 +18,7 @@ def _clean_title(raw: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
 
 from core.utils.config_loader import get_secret
+from core.utils.http_client import http_get
 
 # ============================================================================
 # API CONFIGURATION
@@ -122,30 +122,18 @@ def semantic_scholar_search_json(
     if SEMANTIC_SCHOLAR_API_KEY:
         headers["x-api-key"] = SEMANTIC_SCHOLAR_API_KEY
 
-    # Retry with backoff on 429 (rate limit). Sleep only after a 429 response,
-    # honouring the Retry-After header when present. Authenticated requests rarely
-    # hit rate limits, but the public tier shares a global pool with other users.
-    max_retries = 3
-    for attempt in range(max_retries):
-        try:
-            response = requests.get(
-                _API_ENDPOINT, params=params, headers=headers, timeout=15
-            )
-            if response.status_code == 429:
-                if attempt < max_retries - 1:
-                    retry_after = int(response.headers.get("Retry-After", 5 + attempt * 5))
-                    time.sleep(retry_after)
-                    continue
-                return {"error": "Semantic Scholar rate limited after retries"}
-            response.raise_for_status()
-            data = response.json()
-            break
-        except requests.exceptions.RequestException as e:
-            return {"error": f"Semantic Scholar request failed: {e}"}
-        except Exception as e:
-            return {"error": f"Semantic Scholar search failed: {e}"}
-    else:
-        return {"error": "Semantic Scholar: max retries exceeded"}
+    # Rate limits (429) and server errors are retried by the shared client, which
+    # also understands Retry-After given as an HTTP date (#27, #50).
+    try:
+        response = http_get(_API_ENDPOINT, params=params, headers=headers, timeout=15)
+        if response.status_code == 429:
+            return {"error": "Semantic Scholar rate limited after retries"}
+        response.raise_for_status()
+        data = response.json()
+    except requests.exceptions.RequestException as e:
+        return {"error": f"Semantic Scholar request failed: {e}"}
+    except Exception as e:
+        return {"error": f"Semantic Scholar search failed: {e}"}
 
     # Capture cursor for next page (None when results are exhausted)
     next_token: Optional[str] = data.get("token") or None

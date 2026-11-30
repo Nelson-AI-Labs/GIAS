@@ -9,6 +9,7 @@ Life sciences specialist with strong coverage of government publications
 Supports optional year range and open-access filtering via query parameters.
 """
 
+from core.utils.http_client import http_get
 import html
 import re
 import requests
@@ -85,7 +86,7 @@ def europe_pmc_search_json(
     }
 
     try:
-        response = requests.get(_API_ENDPOINT, params=params, timeout=15)
+        response = http_get(_API_ENDPOINT, params=params, timeout=15)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:

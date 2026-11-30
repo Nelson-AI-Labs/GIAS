@@ -8,6 +8,7 @@ AIS papers not covered by Semantic Scholar. Topic-level filtering narrows result
 before the relevance filter runs.
 """
 
+from core.utils.http_client import http_get
 import html
 import re
 import requests
@@ -117,7 +118,7 @@ def openalex_search_json(
         params["filter"] = f"{existing_filter},{year_filter}" if existing_filter else year_filter
 
     try:
-        response = requests.get(_API_ENDPOINT, params=params, timeout=15)
+        response = http_get(_API_ENDPOINT, params=params, timeout=15)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:

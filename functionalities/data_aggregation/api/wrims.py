@@ -6,6 +6,7 @@ WRiMS API Module
 Interface for retrieving marine species introduction data from the World Register of Introduced Marine Species (WRiMS)
 """
 
+from core.utils.http_client import http_get
 import requests
 import json
 import time
@@ -146,7 +147,7 @@ def _worms_request(endpoint_type: str, identifier: str, marine_only: Optional[bo
         return {"status": "error", "message": f"Invalid endpoint type: {endpoint_type}"}
 
     try:
-        response = requests.get(url, headers=HEADERS, timeout=30)
+        response = http_get(url, headers=HEADERS, timeout=30)
 
         if response.status_code == 200:
             # Special handling for AphiaID endpoint
@@ -270,7 +271,7 @@ def get_external_ids(aphia_id: int, id_types: Optional[List[str]] = None) -> Dic
     for id_type in id_types:
         url = f"{WORMS_REST_BASE}/AphiaExternalIDByAphiaID/{aphia_id}?type={id_type}"
         try:
-            response = requests.get(url, headers=HEADERS, timeout=30)
+            response = http_get(url, headers=HEADERS, timeout=30)
             if response.status_code == 200:
                 data = response.json()
                 result[id_type] = data if isinstance(data, list) else [data]

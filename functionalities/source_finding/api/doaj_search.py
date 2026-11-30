@@ -11,6 +11,7 @@ Only called for management-core topics — no benefit for ecology-support topics
 since those journals don't publish that content.
 """
 
+from core.utils.http_client import http_get
 import html
 import re
 import requests
@@ -88,7 +89,7 @@ def doaj_search_json(
     search_url = f"{_API_BASE}{_url_encode_query(full_query)}"
 
     try:
-        response = requests.get(search_url, params=params, timeout=15)
+        response = http_get(search_url, params=params, timeout=15)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:

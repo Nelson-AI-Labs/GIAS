@@ -21,6 +21,7 @@ NEW DATA FIELDS (API v2):
   * Multiple source regions can be associated with a single introduction record
 """
 
+from core.utils.http_client import http_get
 import requests
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -77,7 +78,7 @@ def _make_aquanis_request(endpoint: str, params: Optional[Dict[str, Any]] = None
 
     try:
         url = f"{AQUANIS_API_BASE}/{endpoint}"
-        response = requests.get(url, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
+        response = http_get(url, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         return response.json()
     except requests.exceptions.RequestException as e:

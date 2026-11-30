@@ -15,6 +15,7 @@ per pipeline run to protect the monthly quota.
 Do not call this function for every search term — the pipeline enforces the cap.
 """
 
+from core.utils.http_client import http_get
 import html
 import re
 import requests
@@ -81,7 +82,7 @@ def google_scholar_search_json(
         params["as_yhi"] = year_max
 
     try:
-        response = requests.get(_API_ENDPOINT, params=params, timeout=20)
+        response = http_get(_API_ENDPOINT, params=params, timeout=20)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:

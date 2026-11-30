@@ -8,6 +8,7 @@ habitats, and conservation measures from the IUCN Red List API, wrapped for Hays
 Focuses on data essential for assessing a species' conservation profile.
 """
 
+from core.utils.http_client import http_get
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Any, Optional
@@ -52,7 +53,7 @@ def _make_iucn_request(endpoint: str, params: Optional[Dict[str, Any]] = None) -
         params = {}
     
     try:
-        response = requests.get(f"{IUCN_API_BASE}/{endpoint}", params=params, headers=headers, timeout=REQUEST_TIMEOUT)
+        response = http_get(f"{IUCN_API_BASE}/{endpoint}", params=params, headers=headers, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         return response.json()
     except requests.exceptions.RequestException:

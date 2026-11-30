@@ -9,6 +9,7 @@ from the GBIF API. Wrapped for Haystack integration.
 """
 
 import requests
+from core.utils.http_client import http_get
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Any, Optional
 from haystack.tools import Tool
@@ -41,7 +42,7 @@ def _get_gbif_species_match(species_name: str) -> Optional[Dict[str, Any]]:
         match_url = f"{GBIF_API_BASE}/species/match"
         match_params = {"name": species_name, "verbose": True}
         
-        match_response = requests.get(match_url, params=match_params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        match_response = http_get(match_url, params=match_params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         match_response.raise_for_status()
         match_data = match_response.json()
 
@@ -63,7 +64,7 @@ def get_species_distributions(usage_key: int) -> list:
     distributions = []
     try:
         dist_url = f"{GBIF_API_BASE}/species/{usage_key}/distributions"
-        dist_response = requests.get(dist_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        dist_response = http_get(dist_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         dist_response.raise_for_status()
         dist_data = dist_response.json()
         
@@ -107,7 +108,7 @@ def get_habitat_from_profiles(usage_key: int) -> str:
     """
     try:
         profiles_url = f"{GBIF_API_BASE}/species/{usage_key}/speciesProfiles"
-        profiles_response = requests.get(profiles_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        profiles_response = http_get(profiles_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         profiles_response.raise_for_status()
         profiles_data = profiles_response.json().get("results", [])
 
@@ -131,7 +132,7 @@ def get_species_synonyms(usage_key: int) -> list:
     """Fetches synonyms for a species."""
     try:
         synonyms_url = f"{GBIF_API_BASE}/species/{usage_key}/synonyms"
-        synonyms_response = requests.get(synonyms_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        synonyms_response = http_get(synonyms_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         synonyms_response.raise_for_status()
         synonyms_data = synonyms_response.json().get("results", [])
         
@@ -144,7 +145,7 @@ def get_vernacular_names(usage_key: int) -> list:
     """Fetches raw vernacular/common names for a species."""
     try:
         vernacular_url = f"{GBIF_API_BASE}/species/{usage_key}/vernacularNames"
-        vernacular_response = requests.get(vernacular_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        vernacular_response = http_get(vernacular_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         vernacular_response.raise_for_status()
         vernacular_data = vernacular_response.json().get("results", [])
         
@@ -175,7 +176,7 @@ def get_occurrence_sample(usage_key: int, limit: int = 50) -> list:
             "hasCoordinate": True,
             "occurrenceStatus": "PRESENT"
         }
-        search_response = requests.get(search_url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        search_response = http_get(search_url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         search_response.raise_for_status()
         results = search_response.json().get("results", [])
 
@@ -222,7 +223,7 @@ def get_species_descriptions(usage_key: int) -> list:
     """Fetches taxonomic and biological descriptions for a species."""
     try:
         descriptions_url = f"{GBIF_API_BASE}/species/{usage_key}/descriptions"
-        descriptions_response = requests.get(descriptions_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        descriptions_response = http_get(descriptions_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         descriptions_response.raise_for_status()
         descriptions_data = descriptions_response.json().get("results", [])
 
@@ -245,7 +246,7 @@ def get_species_media(usage_key: int) -> list:
     """Fetches media (images, videos, sounds) for a species."""
     try:
         media_url = f"{GBIF_API_BASE}/species/{usage_key}/media"
-        media_response = requests.get(media_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        media_response = http_get(media_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         media_response.raise_for_status()
         media_data = media_response.json().get("results", [])
 
@@ -273,7 +274,7 @@ def get_species_references(usage_key: int) -> list:
     """Fetches bibliographic references for a species."""
     try:
         references_url = f"{GBIF_API_BASE}/species/{usage_key}/references"
-        references_response = requests.get(references_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        references_response = http_get(references_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         references_response.raise_for_status()
         references_data = references_response.json().get("results", [])
 
@@ -296,7 +297,7 @@ def get_type_specimens(usage_key: int) -> list:
     """Fetches type specimen information for a species."""
     try:
         type_specimens_url = f"{GBIF_API_BASE}/species/{usage_key}/typeSpecimens"
-        type_specimens_response = requests.get(type_specimens_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        type_specimens_response = http_get(type_specimens_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         type_specimens_response.raise_for_status()
         type_specimens_data = type_specimens_response.json().get("results", [])
 
@@ -321,7 +322,7 @@ def get_species_children(usage_key: int) -> list:
     """Fetches child taxa (subspecies, varieties, forms) for a species."""
     try:
         children_url = f"{GBIF_API_BASE}/species/{usage_key}/children"
-        children_response = requests.get(children_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        children_response = http_get(children_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         children_response.raise_for_status()
         children_data = children_response.json().get("results", [])
 

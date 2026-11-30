@@ -7,6 +7,7 @@ Interface for retrieving invasive species data from the European Alien Species I
 Provides EU-specific invasion data including pathways, impacts, distribution, and regulatory status.
 """
 
+from core.utils.http_client import http_get
 import requests
 import json
 import time
@@ -52,7 +53,7 @@ def _get_easin_species_match(species_name: str) -> Optional[Dict[str, Any]]:
         search_url = f"{EASIN_CATALOG_API}/term/{quote(genus)}"
 
 
-        response = requests.get(search_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        response = http_get(search_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
 
         if response.status_code == 200:
@@ -92,7 +93,7 @@ def _get_easin_species_by_id(easin_id: str) -> Optional[Dict[str, Any]]:
         id_url = f"{EASIN_CATALOG_API}/easinid/{easin_id}"
 
 
-        response = requests.get(id_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+        response = http_get(id_url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
 
         if response.status_code == 200:

@@ -6,6 +6,7 @@ Image Fetchers
 Functions for retrieving species images from various sources (Wikipedia, GBIF, cached data).
 """
 
+from core.utils.http_client import http_get
 import re
 from typing import Optional
 
@@ -107,7 +108,7 @@ def fetch_wikipedia_image(species_name: str) -> Optional[str]:
             'redirects': 1  # Follow redirects automatically
         }
 
-        response = requests.get(api_url, params=params, headers=headers, timeout=10)
+        response = http_get(api_url, params=params, headers=headers, timeout=10)
         response.raise_for_status()
         data = response.json()
         pages = data.get('query', {}).get('pages', [])
@@ -125,7 +126,7 @@ def fetch_wikipedia_image(species_name: str) -> Optional[str]:
             'redirects': 1  # Follow redirects
         }
 
-        response = requests.get(api_url, params=params, headers=headers, timeout=10)
+        response = http_get(api_url, params=params, headers=headers, timeout=10)
         response.raise_for_status()
         data = response.json()
 
