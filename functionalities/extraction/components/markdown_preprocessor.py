@@ -46,8 +46,11 @@ class MarkdownPreprocessor:
         if not (source_metadata.get("authors") and source_metadata.get("publication_year")):
             source_metadata = extract_citation_from_markdown(markdown_text, source_metadata)
 
-        # Detect language — translate to English if needed.
-        lang_result = detect_language(markdown_text)
+        # Detect language — translate to English if needed. Detection looks at the
+        # text without its reference list (foreign titles skew it, #84); the full
+        # text is still what gets translated, since the noise stripper only knows
+        # English section headers and runs again after translation below.
+        lang_result = detect_language(strip_noise_sections(markdown_text))
         if not lang_result["is_english"] and not lang_result["detection_failed"]:
             lang_name = lang_result["language_name"]
             lang_code = lang_result["language_code"]

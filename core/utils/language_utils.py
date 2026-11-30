@@ -11,6 +11,8 @@ Dependencies:
     pip install langdetect deep-translator
 """
 
+import re
+from collections import Counter
 from typing import Dict, Any
 
 # Language code to human-readable name mapping (covers most scientific literature languages)
@@ -36,21 +38,78 @@ LANGUAGE_NAMES = {
 _CHUNK_SIZE = 2500
 
 
+# --- Document language detection -------------------------------------------
+# A paper is judged on its body, not on whatever lands in a sample (#84):
+# title pages (author names, affiliations) and Latin names made English papers
+# read as Italian, and langdetect has no Latin profile, so Latin always lands
+# on Italian or another Romance language.
+_WINDOW = 600              # characters per detection window
+_MAX_WINDOWS = 9           # windows spread evenly over the body
+_MIN_PROB = 0.8            # a window only votes when langdetect is this sure
+_SHORT_MIN_PROB = 0.5      # short texts (one window) keep the old threshold
+_NON_ENGLISH_SHARE = 0.6   # share of voting windows needed to call a text non-English
+_LONG_TEXT = 6000          # above this, skip the front matter …
+_FRONT_MATTER_SHARE = 0.1  # … i.e. the first 10 % (title, authors, affiliations)
+
+# Words that start English sentences and must not be read as a genus.
+_NOT_A_GENUS = (
+    "The|This|These|That|Those|There|Their|They|Then|Thus|Both|Each|Such|Some|Most|"
+    "Many|Other|Our|Its|Into|From|With|Within|Without|Among|After|Before|During|"
+    "When|Where|While|Which|What|However|Although|Since|Table|Figure|Fig|Section"
+)
+# "P. clarkii", "D. polymorpha"
+_ABBREV_BINOMIAL = re.compile(r"\b[A-Z]\.\s?[a-z]{3,}\b")
+# "Procambarus clarkii", "Dreissena (Pontodreissena) bugensis": Latin epithet endings only,
+# so ordinary English word pairs are left alone.
+_BINOMIAL = re.compile(
+    rf"\b(?!(?:{_NOT_A_GENUS})\b)[A-Z][a-z]{{2,}}\s(?:\([A-Z][a-z]+\)\s)?"
+    r"[a-z]{3,}(?:ii|ae|us|um|is|ensis|oides|atus|ata|icus|ica|anus|ana|inus|ina|i)\b"
+)
+
+
+def _strip_for_detection(text: str) -> str:
+    """Remove what is not prose in the document's own language."""
+    text = re.sub(r'^##\s+Page\s+\d+\s*$', '', text, flags=re.MULTILINE)  # page markers
+    text = re.sub(r'^#\s+.+$', '', text, flags=re.MULTILINE)                  # title line
+    text = _ABBREV_BINOMIAL.sub(' ', text)
+    text = _BINOMIAL.sub(' ', text)
+    return re.sub(r'[ \t]+', ' ', text).strip()
+
+
+def _windows(text: str) -> list:
+    if len(text) > _LONG_TEXT:
+        text = text[int(len(text) * _FRONT_MATTER_SHARE):]
+    n = min(_MAX_WINDOWS, max(1, len(text) // _WINDOW))
+    step = len(text) / n
+    return [text[int(i * step): int(i * step) + _WINDOW] for i in range(n)]
+
+
+def _result(code: str, confidence: float, failed: bool = False) -> Dict[str, Any]:
+    return {
+        "language_code": code,
+        "language_name": LANGUAGE_NAMES.get(code, code.upper()),
+        "confidence": round(confidence, 3),
+        "is_english": code == "en",
+        "detection_failed": failed,
+    }
+
+
 def detect_language(text: str) -> Dict[str, Any]:
     """
-    Detect the language of a text sample.
+    Detect the language of a text: a whole paper or a short field value.
 
-    Samples the first 1500 characters (after stripping markdown page headers)
-    to keep detection fast and accurate.
-
-    Args:
-        text: Text to detect language for (typically extracted markdown)
+    Page markers, the title line and Latin binomials are removed first. Long
+    texts skip their front matter and are split into up to _MAX_WINDOWS
+    windows across the body; each confident window votes, and the text is
+    non-English only when at least _NON_ENGLISH_SHARE of the votes agree.
+    Bilingual papers (English abstract, Korean body) still come out Korean
+    because the body windows outvote the abstract.
 
     Returns:
         Dict with:
             - language_code: ISO 639-1 code (e.g., "ko", "fr")
             - language_name: Human-readable name (e.g., "Korean", "French")
-            - confidence: Detection confidence 0.0-1.0
+            - confidence: mean probability of the winning language's votes, 0.0-1.0
             - is_english: True if detected as English
             - detection_failed: True if detection could not be performed
     """
@@ -58,70 +117,34 @@ def detect_language(text: str) -> Dict[str, Any]:
         from langdetect import detect_langs
         from langdetect import DetectorFactory
 
-        # Make detection deterministic
-        DetectorFactory.seed = 42
+        DetectorFactory.seed = 42  # deterministic
 
-        # Strip markdown headers (## Page N) before sampling — they're always English
-        # and would skew detection toward English for foreign-language docs
-        import re
-        clean_text = re.sub(r'^##\s+Page\s+\d+\s*$', '', text, flags=re.MULTILINE)
-        clean_text = re.sub(r'^#\s+.+$', '', clean_text, flags=re.MULTILINE)
-        clean_text = clean_text.strip()
-
+        clean_text = _strip_for_detection(text)
         if len(clean_text) < 20:
-            return {
-                "language_code": "en",
-                "language_name": "English",
-                "confidence": 0.0,
-                "is_english": True,
-                "detection_failed": True
-            }
+            return _result("en", 0.0, failed=True)
 
-        # Sample from 3 positions: start, ~30%, ~70%
-        # Bilingual papers (e.g. Korean journals) often have an English abstract at the
-        # top followed by a Korean body — single-position sampling hits the English part.
-        total = len(clean_text)
-        sample_size = 800
-        positions = [0, int(total * 0.30), int(total * 0.70)]
-        samples = [clean_text[p:p + sample_size] for p in positions if clean_text[p:p + sample_size].strip()]
+        windows = [w for w in _windows(clean_text) if len(w.strip()) >= 20]
+        min_prob = _MIN_PROB if len(windows) > 1 else _SHORT_MIN_PROB
+        votes = []
+        for w in windows:
+            top = detect_langs(w)[0]
+            if top.prob >= min_prob:
+                votes.append((top.lang, top.prob))
+        if not votes:
+            return _result("en", 0.0)
 
-        # Detect each sample and collect non-English votes
-        non_english_votes = []
-        for s in samples:
-            r = detect_langs(s)
-            if r and r[0].lang != "en" and r[0].prob > 0.5:
-                non_english_votes.append((r[0].lang, r[0].prob))
-
-        if non_english_votes:
-            # Take the most confident non-English result
-            lang_code, confidence = max(non_english_votes, key=lambda x: x[1])
+        non_english = [v for v in votes if v[0] != "en"]
+        if len(non_english) / len(votes) >= _NON_ENGLISH_SHARE:
+            counts = Counter(lang for lang, _ in non_english)
+            code = counts.most_common(1)[0][0]
         else:
-            # All samples detected as English — use first sample result
-            r = detect_langs(samples[0])
-            lang_code = r[0].lang
-            confidence = r[0].prob
-
-        confidence = round(confidence, 3)
-        language_name = LANGUAGE_NAMES.get(lang_code, lang_code.upper())
-        is_english = lang_code == "en"
-
-        return {
-            "language_code": lang_code,
-            "language_name": language_name,
-            "confidence": confidence,
-            "is_english": is_english,
-            "detection_failed": False
-        }
+            code = "en"
+        probs = [prob for lang, prob in votes if lang == code]
+        return _result(code, sum(probs) / len(probs))
 
     except Exception as e:
         print(f"[LanguageUtils] Detection failed: {e}")
-        return {
-            "language_code": "en",
-            "language_name": "English",
-            "confidence": 0.0,
-            "is_english": True,
-            "detection_failed": True
-        }
+        return _result("en", 0.0, failed=True)
 
 
 def translate_to_english(text: str, source_language: str) -> Dict[str, Any]:
