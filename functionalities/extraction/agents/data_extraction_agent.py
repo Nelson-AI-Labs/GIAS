@@ -30,7 +30,7 @@ from core.services.species_context_service import get_wrong_species
 from functionalities.extraction.utils.json_parser import parse_and_validate_extraction
 from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback, format_synonym_note
 from functionalities.extraction.utils.paragraph_resolver import ParagraphResolver
-from functionalities.extraction.utils.tool_args import coerce_tool_args
+from functionalities.extraction.utils.tool_args import coerce_tool_args, text_tool_calls
 
 
 # Mapping from research topics to prompt filenames - loaded from centralized registry
@@ -182,7 +182,8 @@ class DataExtractionAgent:
             result = self.generator.run(messages=messages, tools=[find_passage_tool])
             assistant_msg = result["replies"][0]
 
-            tool_calls = assistant_msg.tool_calls or []
+            # Calls written as reply text count too (#88): they used to be dropped.
+            tool_calls = assistant_msg.tool_calls or text_tool_calls(assistant_msg.text)
 
             if not tool_calls:
                 # LLM found nothing relevant in this document — valid empty result
@@ -211,7 +212,8 @@ class DataExtractionAgent:
                     messages=[ChatMessage.from_user(coverage_prompt)],
                     tools=[fresh_tool]
                 )
-                cov_calls = (cov_result["replies"][0].tool_calls or [])
+                cov_reply = cov_result["replies"][0]
+                cov_calls = cov_reply.tool_calls or text_tool_calls(cov_reply.text)
                 if cov_calls:
                     new_fields = self._collect_tool_calls(cov_calls, fresh_tool)
                     added = 0
@@ -359,6 +361,8 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
         prompt = f"""You are extracting information about **{species_name}** for the research topic: **{research_topic}**.
 {synonym_block}
 **Search Terms Used to Find This Source:** {search_terms_str}
+
+Reply only with find_passage tool calls, one per fact. Do not write the calls, JSON or passage text in your reply.
 
 ---
 

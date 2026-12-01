@@ -124,7 +124,7 @@ After first mention, papers abbreviate genus names. You must resolve the abbrevi
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"competition with native crayfish displacement resource competition"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"competition with native crayfish displacement resource competition"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `competition_native_crayfish_displacement`
 - `reasoning`: why this is relevant — e.g. `"Results page 7 | Biotic interaction — competitive exclusion"`
 
@@ -142,7 +142,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -151,65 +151,32 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction
 
 Six `find_passage` calls:
-```json
-[
-  {"query": "competes displaces native European crayfish Austropotamobius pallipes Astacus astacus",
-   "field_name": "native_crayfish_competitive_displacement",
-   "reasoning": "Discussion page 13 | Competitive interactions with native congeners"},
-  {"query": "asymptomatic carrier crayfish plague pathogen Aphanomyces astaci disease vector",
-   "field_name": "crayfish_plague_disease_vector",
-   "reasoning": "Introduction page 2 | Disease transmission role"},
-  {"query": "predated by herons Ardea cinerea shallow water habitat avian predator",
-   "field_name": "heron_predation",
-   "reasoning": "Ecology section page 8 | Avian predator interaction"},
-  {"query": "otters Lutra lutra consume adult individuals predation",
-   "field_name": "otter_predation",
-   "reasoning": "Ecology section page 8 | Mammalian predator interaction"},
-  {"query": "consumes chironomid larvae aquatic invertebrates prey",
-   "field_name": "chironomid_larvae_predation",
-   "reasoning": "Diet analysis section page 10 | Prey taxa consumed"},
-  {"query": "feeds submersed aquatic vegetation Elodea canadensis herbivory",
-   "field_name": "elodea_herbivory",
-   "reasoning": "Feeding behaviour section page 11 | Plant species consumed"}
-]
-```
+find_passage(query="competes displaces native European crayfish Austropotamobius pallipes Astacus astacus", field_name="native_crayfish_competitive_displacement", reasoning="Discussion page 13 | Competitive interactions with native congeners")
+find_passage(query="asymptomatic carrier crayfish plague pathogen Aphanomyces astaci disease vector", field_name="crayfish_plague_disease_vector", reasoning="Introduction page 2 | Disease transmission role")
+find_passage(query="predated by herons Ardea cinerea shallow water habitat avian predator", field_name="heron_predation", reasoning="Ecology section page 8 | Avian predator interaction")
+find_passage(query="otters Lutra lutra consume adult individuals predation", field_name="otter_predation", reasoning="Ecology section page 8 | Mammalian predator interaction")
+find_passage(query="consumes chironomid larvae aquatic invertebrates prey", field_name="chironomid_larvae_predation", reasoning="Diet analysis section page 10 | Prey taxa consumed")
+find_passage(query="feeds submersed aquatic vegetation Elodea canadensis herbivory", field_name="elodea_herbivory", reasoning="Feeding behaviour section page 11 | Plant species consumed")
 
 ### Example 2: Good extraction (limited information)
 
 **Document states:** "The species is preyed upon by fish and birds."
 
-```json
-{
-  "fish_predators_unspecified": {
-    "reasoning": "Ecology section page 5 | Fish predation mentioned without species names"
-  }
-}
-
 One `find_passage` call:
-```json
-{"query": "preyed upon fish birds predation unspecified",
- "field_name": "fish_predators_unspecified",
- "reasoning": "Ecology section page 5 | Fish predation mentioned without species names"}
-```
+find_passage(query="preyed upon by fish and birds", field_name="fish_predators_unspecified", reasoning="Ecology section page 5 | Fish predation mentioned without species names")
 
 **Why good?** Query describes the actual content. No training-data species names added.
 
 ### Example 3: Bad extraction (too general)
 
 ❌ Wrong:
-```json
-{"query": "omnivorous feeds plants animals diet general",
- "field_name": "diet"}
-```
+find_passage(query="omnivorous feeds plants animals diet general", field_name="diet")
 **Why bad?** Too general, no specific species interactions mentioned. This is diet description belonging in Biological Traits.
 
 ### Example 4: Bad extraction (ecosystem-level)
 
 ❌ Wrong:
-```json
-{"query": "reduces ecosystem diversity biodiversity impact",
- "field_name": "biodiversity_impact"}
-```
+find_passage(query="reduces ecosystem diversity biodiversity impact", field_name="biodiversity_impact")
 **Why bad?** This is an ecosystem-level impact, not a specific species interaction. Belongs in Impacts category.
 
 ### Example 5: Do NOT invent — training data contamination
@@ -217,38 +184,24 @@ One `find_passage` call:
 **Document states:** "The species carries crayfish plague." (no pathogen details given)
 
 ❌ Wrong query:
-```json
-{"query": "oomycete pathogen Aphanomyces astaci native crayfish die-offs 1934",
- "field_name": "crayfish_plague_pathogen_details"}
-```
+find_passage(query="oomycete pathogen Aphanomyces astaci native crayfish die-offs 1934", field_name="crayfish_plague_pathogen_details")
 
 **Why wrong?** The query adds pathogen details NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "carries crayfish plague disease",
- "field_name": "crayfish_plague_carrier",
- "reasoning": "Introduction page 2 | Disease carrier status mentioned without pathogen details"}
-```
+find_passage(query="carries crayfish plague disease", field_name="crayfish_plague_carrier", reasoning="Introduction page 2 | Disease carrier status mentioned without pathogen details")
 
 ### Example 6: Do NOT invent — adding species names from training data
 
 **Document states:** "Predated by herons and large fish."
 
 ❌ Wrong query:
-```json
-{"query": "grey herons Ardea cinerea great egrets Ardea alba predation",
- "field_name": "heron_predation"}
-```
+find_passage(query="grey herons Ardea cinerea great egrets Ardea alba predation", field_name="heron_predation")
 
 **Why wrong?** The scientific names are not in the document — querying for them will retrieve the wrong paragraph or nothing.
 
 ✅ Correct query:
-```json
-{"query": "predated herons large fish avian predation",
- "field_name": "heron_predation_unspecified",
- "reasoning": "Ecology section page 8 | Avian predation without species-level identification"}
-```
+find_passage(query="predated herons large fish avian predation", field_name="heron_predation_unspecified", reasoning="Ecology section page 8 | Avian predation without species-level identification")
 
 ### Example 7: Bad extraction — one call for multiple interactions
 
@@ -272,11 +225,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no species interactions information, output:
-
-```json
-{}
-```
+If the document contains no species interactions information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with species interaction information from your training data about this species.
 

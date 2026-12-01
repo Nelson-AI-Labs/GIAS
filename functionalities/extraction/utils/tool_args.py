@@ -15,6 +15,7 @@ one bad tool call skips gracefully instead of crashing the entire paper extracti
 """
 
 import json
+import re
 import warnings
 from typing import Optional, Any
 
@@ -123,3 +124,55 @@ def coerce_tool_args(tc: Any) -> Optional[dict]:
         return None
 
     return clean
+
+
+# A find_passage(...) call written as text, e.g. the prompt examples' format:
+# find_passage(query="...", field_name="...", reasoning="...")
+_CALL_LINE = re.compile(r"find_passage\s*\((.*?)\)\s*$", re.M)
+_KWARG = re.compile(r'(\w+)\s*=\s*("(?:[^"\\]|\\.)*")')
+
+
+def _json_values(text: str) -> list:
+    """Every top-level JSON object or array found anywhere in text."""
+    decoder, found, i = json.JSONDecoder(), [], 0
+    while True:
+        starts = [p for p in (text.find("{", i), text.find("[", i)) if p != -1]
+        if not starts:
+            return found
+        start = min(starts)
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            i = start + 1
+            continue
+        found.append(value)
+        i = end
+
+
+def text_tool_calls(text: Optional[str]) -> list:
+    """
+    find_passage calls the model wrote as reply text instead of real tool calls (#88).
+
+    Mistral sometimes answers with the calls as a JSON block or as call lines, which
+    the agent used to ignore, so the whole topic came back empty. Returns ToolCall
+    objects; coerce_tool_args() still validates them before they run.
+    """
+    if not text:
+        return []
+    from haystack.dataclasses import ToolCall
+
+    args_list = []
+    for value in _json_values(text):
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, dict) and isinstance(item.get("arguments"), (dict, str)):
+                item = item["arguments"]  # {"name": "find_passage", "arguments": {...}}
+            if isinstance(item, str):
+                try:
+                    item = json.loads(item)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(item, dict) and "query" in item:
+                args_list.append(item)
+    for m in _CALL_LINE.finditer(text):
+        args_list.append({k: json.loads(v) for k, v in _KWARG.findall(m.group(1))})
+    return [ToolCall(tool_name="find_passage", arguments=a) for a in args_list]

@@ -163,7 +163,7 @@ After first mention, papers abbreviate genus names. You must resolve the abbrevi
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"adult carapace length measurement in millimetres"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"adult carapace length measurement in millimetres"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `adult_carapace_length_range`
 - `reasoning`: why this is relevant — e.g. `"Results page 9 | Morphology — adult size measurement"`
 
@@ -181,7 +181,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -190,64 +190,30 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction — morphology
 
 Three `find_passage` calls:
-```json
-[
-  {"query": "postorbital carapace length range adults millimetres",
-   "field_name": "adult_carapace_length_range",
-   "reasoning": "Results page 9 | Morphology — adult size measurement"},
-  {"query": "body coloration dark red reddish-brown red tubercles chelae",
-   "field_name": "body_coloration_pattern",
-   "reasoning": "Description section page 4 | Morphology — colour pattern diagnostic for species"},
-  {"query": "form I males larger chelae compared form II sexual dimorphism",
-   "field_name": "sexual_dimorphism_chela",
-   "reasoning": "Introduction pages 2-3 | Morphology — sexual dimorphism in reproductive morphs"}
-]
-```
+find_passage(query="postorbital carapace length range adults millimetres", field_name="adult_carapace_length_range", reasoning="Results page 9 | Morphology — adult size measurement")
+find_passage(query="body coloration dark red reddish-brown red tubercles chelae", field_name="body_coloration_pattern", reasoning="Description section page 4 | Morphology — colour pattern diagnostic for species")
+find_passage(query="form I males larger chelae compared form II sexual dimorphism", field_name="sexual_dimorphism_chela", reasoning="Introduction pages 2-3 | Morphology — sexual dimorphism in reproductive morphs")
 
 ### Example 2: Good extraction — physiology and life history
 
 Three `find_passage` calls:
-```json
-[
-  {"query": "sexual maturity age months under optimal conditions",
-   "field_name": "sexual_maturation_time",
-   "reasoning": "Life history page 5 | Physiology — developmental rate to reproductive maturity"},
-  {"query": "female clutch size eggs per clutch fecundity",
-   "field_name": "female_clutch_size",
-   "reasoning": "Reproduction section page 8 | Physiology — fecundity measurement"},
-  {"query": "omnivorous diet macrophytes invertebrates detritus vertebrates",
-   "field_name": "diet_composition",
-   "reasoning": "Diet section page 7 | Physiology — trophic ecology and food items"}
-]
-```
+find_passage(query="sexual maturity age months under optimal conditions", field_name="sexual_maturation_time", reasoning="Life history page 5 | Physiology — developmental rate to reproductive maturity")
+find_passage(query="female clutch size eggs per clutch fecundity", field_name="female_clutch_size", reasoning="Reproduction section page 8 | Physiology — fecundity measurement")
+find_passage(query="omnivorous diet macrophytes invertebrates detritus vertebrates", field_name="diet_composition", reasoning="Diet section page 7 | Physiology — trophic ecology and food items")
 
 ### Example 3: Good extraction — behaviour
 
 Three `find_passage` calls:
-```json
-[
-  {"query": "nocturnal activity peak foraging timing hours",
-   "field_name": "activity_timing",
-   "reasoning": "Behaviour section page 11 | Behaviour — diel activity pattern with timing"},
-  {"query": "primary burrower burrow depth classification centimetres",
-   "field_name": "burrowing_behaviour",
-   "reasoning": "Ecology section page 12 | Behaviour — burrowing depth and classification"},
-  {"query": "territorial aggression males conspecifics chelae displays",
-   "field_name": "territorial_aggression",
-   "reasoning": "Behaviour section page 13 | Behaviour — intraspecific aggression pattern"}
-]
-```
+find_passage(query="nocturnal activity peak foraging timing hours", field_name="activity_timing", reasoning="Behaviour section page 11 | Behaviour — diel activity pattern with timing")
+find_passage(query="primary burrower burrow depth classification centimetres", field_name="burrowing_behaviour", reasoning="Ecology section page 12 | Behaviour — burrowing depth and classification")
+find_passage(query="territorial aggression males conspecifics chelae displays", field_name="territorial_aggression", reasoning="Behaviour section page 13 | Behaviour — intraspecific aggression pattern")
 
 ### Example 4: Good extraction — limited information
 
 **Document states:** "The species is highly adaptable and reproduces rapidly."
 
 One `find_passage` call:
-```json
-{"query": "highly adaptable reproduces rapidly invasive",
- "field_name": "adaptability_qualitative",
- "reasoning": "Introduction page 1 | Invasiveness trait — qualitative adaptability statement"}
-```
+find_passage(query="highly adaptable reproduces rapidly invasive", field_name="adaptability_qualitative", reasoning="Introduction page 1 | Invasiveness trait — qualitative adaptability statement")
 
 **Why good?** The query describes the fact in natural language — the tool retrieves the exact paragraph. No training-data numbers added.
 
@@ -256,75 +222,45 @@ One `find_passage` call:
 **Document states:** "Females are highly fecund." (nothing more specific)
 
 ❌ **Wrong query:**
-```json
-{"query": "females produce hundreds of eggs breeding repeatedly throughout season",
- "field_name": "female_egg_production"}
-```
+find_passage(query="females produce hundreds of eggs breeding repeatedly throughout season", field_name="female_egg_production")
 
 **Why wrong?** The query describes content that is NOT in the document. This adds training data. Only query for what the document actually contains.
 
 ✅ **Correct query:**
-```json
-{"query": "females highly fecund qualitative fecundity statement",
- "field_name": "fecundity_qualitative",
- "reasoning": "Introduction page 2 | Physiology — qualitative reproductive output without quantification"}
-```
+find_passage(query="females highly fecund qualitative fecundity statement", field_name="fecundity_qualitative", reasoning="Introduction page 2 | Physiology — qualitative reproductive output without quantification")
 
 ### Example 6: Bad extraction — named species interaction, not a biological trait
 
 ❌ Wrong:
-```json
-{"query": "preys on juvenile Salmo trutta in invaded rivers",
- "field_name": "prey_on_trout"}
-```
+find_passage(query="preys on juvenile Salmo trutta in invaded rivers", field_name="prey_on_trout")
 
 **Why wrong?** This names a specific interacting species, making it a species interaction, not a biological trait. The general diet belongs here ("omnivorous, consumes small vertebrates"), but named species and specific interactions belong in Species Interactions.
 
 ### Example 7: Bad extraction — ecosystem consequence, not a biological trait
 
 ❌ Wrong:
-```json
-{"query": "reduces native macroinvertebrate richness percentage invasion",
- "field_name": "biodiversity_reduction"}
-```
+find_passage(query="reduces native macroinvertebrate richness percentage invasion", field_name="biodiversity_reduction")
 
 **Why wrong?** This is an ecosystem-level consequence of the invasion, not a property of the organism. Belongs in Impacts.
 
 ### Example 8: Bad extraction — one call for multiple distinct facts
 
 ❌ **Wrong: one broad call covering multiple facts**
-```json
-{"query": "reproduction fecundity breeding season maturation",
- "field_name": "reproductive_biology",
- "reasoning": "Various sections"}
-```
+find_passage(query="reproduction fecundity breeding season maturation", field_name="reproductive_biology", reasoning="Various sections")
 
 **Why wrong?** One tool call returns one paragraph. If fecundity and breeding season are in different paragraphs, only one will be captured. Each distinct fact needs its own call.
 
 ✅ **Correct: one call per fact**
-```json
-[
-  {"query": "clutch size eggs per clutch fecundity",
-   "field_name": "female_clutch_size",
-   "reasoning": "Page 9 | Physiology — fecundity"},
-  {"query": "breeding season spring summer reproductive timing",
-   "field_name": "breeding_season",
-   "reasoning": "Page 10 | Physiology — seasonal reproductive timing"},
-  {"query": "sexual maturity months age maturation",
-   "field_name": "sexual_maturation_time",
-   "reasoning": "Page 3 | Physiology — maturation timeline"}
-]
-```
+find_passage(query="clutch size eggs per clutch fecundity", field_name="female_clutch_size", reasoning="Page 9 | Physiology — fecundity")
+find_passage(query="breeding season spring summer reproductive timing", field_name="breeding_season", reasoning="Page 10 | Physiology — seasonal reproductive timing")
+find_passage(query="sexual maturity months age maturation", field_name="sexual_maturation_time", reasoning="Page 3 | Physiology — maturation timeline")
 
 ### Example 9: Bad extraction — population statistic, not individual trait
 
 **Document states:** "The population consisted of 65% females and 35% males, with age-3 individuals representing 52% of the sample."
 
 ❌ Wrong:
-```json
-{"query": "population sex ratio percent females males",
- "field_name": "sex_ratio"}
-```
+find_passage(query="population sex ratio percent females males", field_name="sex_ratio")
 
 **Why wrong?** Sex ratio is an emergent population-level statistic, not a property of an individual organism. Do not extract population statistics as biological traits.
 
@@ -346,11 +282,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no biological traits information, output:
-
-```json
-{}
-```
+If the document contains no biological traits information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not fill it with biological information from your training data about this species.
 

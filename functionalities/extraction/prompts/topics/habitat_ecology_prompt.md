@@ -125,7 +125,7 @@ After first mention, papers abbreviate genus names. You must resolve the abbrevi
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"thermal tolerance temperature range Celsius"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"thermal tolerance temperature range Celsius"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `thermal_tolerance_range_celsius`
 - `reasoning`: why this is relevant — e.g. `"Results page 5 | Abiotic tolerance — temperature range measured"`
 
@@ -143,7 +143,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -152,55 +152,31 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction
 
 Five `find_passage` calls:
-```json
-[
-  {"query": "freshwater habitat types rivers streams lakes ponds marshes",
-   "field_name": "freshwater_habitat_types",
-   "reasoning": "Introduction page 2 | Aquatic habitat types where species occurs"},
-  {"query": "thermal tolerance temperature range Celsius optimal growth",
-   "field_name": "thermal_tolerance_range",
-   "reasoning": "Methods section page 6 | Temperature tolerance experimental data"},
-  {"query": "salinity tolerance brackish water parts per thousand",
-   "field_name": "salinity_tolerance_brackish",
-   "reasoning": "Results page 10 | Osmoregulatory capacity measurement"},
-  {"query": "substrate preference soft sediment mud silt detritus burrow",
-   "field_name": "substrate_preference_soft_sediment",
-   "reasoning": "Habitat section page 8 | Substrate selection behaviour"},
-  {"query": "depth range shallow water metres",
-   "field_name": "depth_range_shallow_water",
-   "reasoning": "Distribution section page 7 | Vertical habitat use"}
-]
-```
+find_passage(query="freshwater habitat types rivers streams lakes ponds marshes", field_name="freshwater_habitat_types", reasoning="Introduction page 2 | Aquatic habitat types where species occurs")
+find_passage(query="thermal tolerance temperature range Celsius optimal growth", field_name="thermal_tolerance_range", reasoning="Methods section page 6 | Temperature tolerance experimental data")
+find_passage(query="salinity tolerance brackish water parts per thousand", field_name="salinity_tolerance_brackish", reasoning="Results page 10 | Osmoregulatory capacity measurement")
+find_passage(query="substrate preference soft sediment mud silt detritus burrow", field_name="substrate_preference_soft_sediment", reasoning="Habitat section page 8 | Substrate selection behaviour")
+find_passage(query="depth range shallow water metres", field_name="depth_range_shallow_water", reasoning="Distribution section page 7 | Vertical habitat use")
 
 ### Example 2: Good extraction (limited information)
 
 **Document states:** "The species inhabits freshwater environments."
 
 One `find_passage` call:
-```json
-{"query": "inhabits freshwater environments habitat",
- "field_name": "freshwater_habitat_general",
- "reasoning": "Habitat overview page 2 | General aquatic habitat type without specific water body details"}
-```
+find_passage(query="inhabits freshwater environments habitat", field_name="freshwater_habitat_general", reasoning="Habitat overview page 2 | General aquatic habitat type without specific water body details")
 
 **Why good?** Query describes the actual content. No training-data habitat types added.
 
 ### Example 3: Bad extraction (geographic distribution, not habitat type)
 
 ❌ Wrong:
-```json
-{"query": "widespread Mediterranean wetlands geographic distribution",
- "field_name": "geographic_occurrence"}
-```
+find_passage(query="widespread Mediterranean wetlands geographic distribution", field_name="geographic_occurrence")
 **Why bad?** This is geographic distribution (where in the world), not habitat type (what kind of environment). Belongs in Distribution category.
 
 ### Example 4: Bad extraction (species interaction, not habitat)
 
 ❌ Wrong:
-```json
-{"query": "uses burrows escape predators avoidance",
- "field_name": "predator_avoidance_strategy"}
-```
+find_passage(query="uses burrows escape predators avoidance", field_name="predator_avoidance_strategy")
 **Why bad?** This is behaviour and species interaction, not habitat requirement. Belongs in Species Interactions or Biological Traits category.
 
 ### Example 5: Do NOT invent — training data contamination
@@ -208,32 +184,21 @@ One `find_passage` call:
 **Document states:** "The species tolerates a wide range of temperatures." (no numbers given)
 
 ❌ Wrong query:
-```json
-{"query": "tolerates temperatures 5 to 35 degrees optimal range 20-25",
- "field_name": "temperature_tolerance_complete"}
-```
+find_passage(query="tolerates temperatures 5 to 35 degrees optimal range 20-25", field_name="temperature_tolerance_complete")
 
 **Why wrong?** The query adds specific numbers NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "tolerates wide range temperatures qualitative",
- "field_name": "thermal_tolerance_qualitative",
- "reasoning": "Thermal tolerance section page 6 | Qualitative temperature tolerance without specific range values"}
-```
+find_passage(query="tolerates wide range temperatures qualitative", field_name="thermal_tolerance_qualitative", reasoning="Thermal tolerance section page 6 | Qualitative temperature tolerance without specific range values")
 
 ### Example 6: Bad extraction — one call for multiple tolerances
 
 ❌ Wrong: one broad call for temperature, salinity, and pH combined.
 
 ✅ Correct: one call per tolerance — each distinct environmental parameter gets its own `find_passage` call:
-```json
-[
-  {"query": "temperature tolerance range Celsius", "field_name": "thermal_tolerance_range", "reasoning": "Page 6 | Temperature tolerance"},
-  {"query": "salinity tolerance range parts per thousand", "field_name": "salinity_tolerance_range", "reasoning": "Page 10 | Osmoregulation capacity"},
-  {"query": "pH tolerance range water chemistry", "field_name": "ph_tolerance_range", "reasoning": "Page 11 | Water chemistry tolerance"}
-]
-```
+find_passage(query="temperature tolerance range Celsius", field_name="thermal_tolerance_range", reasoning="Page 6 | Temperature tolerance")
+find_passage(query="salinity tolerance range parts per thousand", field_name="salinity_tolerance_range", reasoning="Page 10 | Osmoregulation capacity")
+find_passage(query="pH tolerance range water chemistry", field_name="ph_tolerance_range", reasoning="Page 11 | Water chemistry tolerance")
 
 ## VERIFICATION CHECKLIST
 
@@ -251,11 +216,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no habitat and ecology information, output:
-
-```json
-{}
-```
+If the document contains no habitat and ecology information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with habitat information from your training data about this species.
 

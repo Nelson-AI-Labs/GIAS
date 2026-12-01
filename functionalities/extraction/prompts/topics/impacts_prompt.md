@@ -171,7 +171,7 @@ If not stated, make no call for these fields.
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"native species population decline percentage invasion"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"native species population decline percentage invasion"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `native_amphibian_population_decline`
 - `reasoning`: why this is relevant — e.g. `"Results page 12 | Ecological impact — quantified native species decline"`
 
@@ -189,7 +189,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -198,56 +198,32 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction
 
 Five `find_passage` calls:
-```json
-[
-  {"query": "annual economic costs agriculture dike erosion flooding euros millions",
-   "field_name": "rice_agriculture_annual_economic_damage",
-   "reasoning": "Impact assessment section page 14 | Socioeconomic impact — quantified agricultural damage"},
-  {"query": "native crayfish population decline percentage invaded watersheds",
-   "field_name": "native_crayfish_population_decline",
-   "reasoning": "Ecological impacts page 11 | Ecological impact — quantified effect on native species"},
-  {"query": "burrowing activity increases water turbidity fold sediment",
-   "field_name": "ecosystem_bioturbation_mechanism",
-   "reasoning": "Results page 9 | Ecological impact — habitat modification mechanism"},
-  {"query": "wetland fisheries catch reduction losses percentage",
-   "field_name": "commercial_fisheries_catch_reduction",
-   "reasoning": "Socioeconomic section page 16 | Socioeconomic impact — fishery losses"},
-  {"query": "blocks water intake pipes irrigation treatment infrastructure",
-   "field_name": "water_supply_infrastructure_blockage",
-   "reasoning": "Infrastructure impacts page 17 | Socioeconomic impact — infrastructure damage"}
-]
-```
+find_passage(query="annual economic costs agriculture dike erosion flooding euros millions", field_name="rice_agriculture_annual_economic_damage", reasoning="Impact assessment section page 14 | Socioeconomic impact — quantified agricultural damage")
+find_passage(query="native crayfish population decline percentage invaded watersheds", field_name="native_crayfish_population_decline", reasoning="Ecological impacts page 11 | Ecological impact — quantified effect on native species")
+find_passage(query="burrowing activity increases water turbidity fold sediment", field_name="ecosystem_bioturbation_mechanism", reasoning="Results page 9 | Ecological impact — habitat modification mechanism")
+find_passage(query="wetland fisheries catch reduction losses percentage", field_name="commercial_fisheries_catch_reduction", reasoning="Socioeconomic section page 16 | Socioeconomic impact — fishery losses")
+find_passage(query="blocks water intake pipes irrigation treatment infrastructure", field_name="water_supply_infrastructure_blockage", reasoning="Infrastructure impacts page 17 | Socioeconomic impact — infrastructure damage")
 
 ### Example 2: Good extraction — limited information
 
 **Document states:** "The species causes economic damage to agriculture."
 
 One `find_passage` call:
-```json
-{"query": "economic damage agriculture qualitative",
- "field_name": "agricultural_economic_damage_unquantified",
- "reasoning": "Impacts overview page 3 | Socioeconomic impact — qualitative economic impact statement"}
-```
+find_passage(query="economic damage agriculture qualitative", field_name="agricultural_economic_damage_unquantified", reasoning="Impacts overview page 3 | Socioeconomic impact — qualitative economic impact statement")
 
 **Why good?** Query describes the actual content. No training-data figures added.
 
 ### Example 3: Bad extraction — species interaction, not an impact consequence
 
 ❌ Wrong:
-```json
-{"query": "preys native freshwater snails predation",
- "field_name": "predation_on_snails"}
-```
+find_passage(query="preys native freshwater snails predation", field_name="predation_on_snails")
 
 **Why wrong?** This is a named species interaction (predator-prey), not a documented impact with a consequence. If the document stated "predation on native snails has reduced their populations by 40%", that consequence belongs here. The interaction itself goes to Species Interactions.
 
 ### Example 4: Bad extraction — management action, not an impact
 
 ❌ Wrong:
-```json
-{"query": "requires extensive trapping control populations",
- "field_name": "trapping_control_efforts"}
-```
+find_passage(query="requires extensive trapping control populations", field_name="trapping_control_efforts")
 
 **Why wrong?** This is a management response, not an impact caused by the species. Belongs in Management & Biosecurity.
 
@@ -256,19 +232,12 @@ One `find_passage` call:
 **Document states:** "Causes significant damage to wetland ecosystems." (no numbers given)
 
 ❌ Wrong query:
-```json
-{"query": "causes 40% reduction diversity 60% decline amphibians wetland",
- "field_name": "wetland_ecosystem_damage_details"}
-```
+find_passage(query="causes 40% reduction diversity 60% decline amphibians wetland", field_name="wetland_ecosystem_damage_details")
 
 **Why wrong?** The query describes numbers NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "significant damage wetland ecosystems qualitative",
- "field_name": "wetland_ecosystem_damage_qualitative",
- "reasoning": "Impacts section page 10 | Ecological impact — qualitative statement without quantification"}
-```
+find_passage(query="significant damage wetland ecosystems qualitative", field_name="wetland_ecosystem_damage_qualitative", reasoning="Impacts section page 10 | Ecological impact — qualitative statement without quantification")
 
 ### Example 6: Bad extraction — one call for multiple impacts
 
@@ -293,11 +262,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no impacts information, output:
-
-```json
-{}
-```
+If the document contains no impacts information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with impact information from your training data about this species.
 

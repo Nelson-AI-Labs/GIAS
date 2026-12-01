@@ -663,10 +663,11 @@ class ParagraphResolver:
                     "query": {
                         "type": "string",
                         "description": (
-                            "Natural-language description of the fact — e.g. "
-                            "'adult carapace length measurement in millimetres' or "
-                            "'sex determination XY chromosome system'. "
-                            "Do NOT paste verbatim text as the query."
+                            "The distinctive words of the sentence that states the fact: "
+                            "numbers, units, dates, place names, technical terms — e.g. "
+                            "'carapace length 45 mm adults' or 'first record Lake Trasimeno 2005'. "
+                            "Copying 4-10 exact words from that sentence is good. Do NOT put "
+                            "the species name or generic words (species, invasive, study) in it."
                         ),
                     },
                     "field_name": {

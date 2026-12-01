@@ -119,7 +119,7 @@ After first mention, papers abbreviate genus names. Resolve the abbreviation bef
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"aquarium trade pet trade intentional release pathway"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"aquarium trade pet trade intentional release pathway"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `aquarium_trade_introduction`
 - `reasoning`: why this is relevant — e.g. `"Discussion page 8 | Pathway — intentional ornamental release mechanism"`
 
@@ -137,7 +137,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -146,53 +146,31 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction
 
 Four `find_passage` calls:
-```json
-[
-  {"query": "ornamental aquarium trade primary introduction pathway percentage regions",
-   "field_name": "aquarium_trade_primary_pathway",
-   "reasoning": "Pathway analysis page 10 | Primary introduction vector with quantified contribution"},
-  {"query": "fishing equipment contamination inter-lake transfer secondary spread vector",
-   "field_name": "fishing_gear_secondary_spread",
-   "reasoning": "Human-mediated vectors page 15 | Secondary spread mechanism via equipment"},
-  {"query": "aquaculture facility escape flooding events documented pathway",
-   "field_name": "aquaculture_escape_flood_events",
-   "reasoning": "Aquaculture pathway section page 11 | Escape mechanism with specific environmental trigger"},
-  {"query": "ballast water discharge commercial shipping coastal introduction vector",
-   "field_name": "ballast_water_marine_pathway",
-   "reasoning": "Shipping pathways page 8 | Primary marine introduction vector"}
-]
-```
+find_passage(query="ornamental aquarium trade primary introduction pathway percentage regions", field_name="aquarium_trade_primary_pathway", reasoning="Pathway analysis page 10 | Primary introduction vector with quantified contribution")
+find_passage(query="fishing equipment contamination inter-lake transfer secondary spread vector", field_name="fishing_gear_secondary_spread", reasoning="Human-mediated vectors page 15 | Secondary spread mechanism via equipment")
+find_passage(query="aquaculture facility escape flooding events documented pathway", field_name="aquaculture_escape_flood_events", reasoning="Aquaculture pathway section page 11 | Escape mechanism with specific environmental trigger")
+find_passage(query="ballast water discharge commercial shipping coastal introduction vector", field_name="ballast_water_marine_pathway", reasoning="Shipping pathways page 8 | Primary marine introduction vector")
 
 ### Example 2: Good extraction — limited information
 
 **Document states:** "The species is spread through human activities."
 
 One `find_passage` call:
-```json
-{"query": "spread through human activities anthropogenic dispersal",
- "field_name": "human_mediated_dispersal_unspecified",
- "reasoning": "Introduction overview page 3 | General anthropogenic pathway statement"}
-```
+find_passage(query="spread through human activities anthropogenic dispersal", field_name="human_mediated_dispersal_unspecified", reasoning="Introduction overview page 3 | General anthropogenic pathway statement")
 
 **Why good?** Query describes the actual content. No training-data pathways added.
 
 ### Example 3: Bad extraction — distribution data, not pathway
 
 ❌ Wrong:
-```json
-{"query": "first arrived Europe 2005 spreading countries 2020 chronology",
- "field_name": "european_arrival_chronology"}
-```
+find_passage(query="first arrived Europe 2005 spreading countries 2020 chronology", field_name="european_arrival_chronology")
 
 **Why wrong?** This describes WHEN and WHERE (invasion chronology), not HOW. Belongs in Distribution & Status.
 
 ### Example 4: Bad extraction — management action, not pathway
 
 ❌ Wrong:
-```json
-{"query": "ballast water treatment regulations implemented prevent introductions",
- "field_name": "ballast_water_treatment_regulations"}
-```
+find_passage(query="ballast water treatment regulations implemented prevent introductions", field_name="ballast_water_treatment_regulations")
 
 **Why wrong?** This is a regulatory response to the pathway, not the pathway itself. Belongs in Management & Biosecurity.
 
@@ -201,19 +179,12 @@ One `find_passage` call:
 **Document states:** "Introduced through aquarium trade." (no mechanism details given)
 
 ❌ Wrong query:
-```json
-{"query": "introduced online retailers pet stores intentional release accidental escapes",
- "field_name": "aquarium_trade_detailed"}
-```
+find_passage(query="introduced online retailers pet stores intentional release accidental escapes", field_name="aquarium_trade_detailed")
 
 **Why wrong?** The query describes mechanism details NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "introduced through aquarium trade ornamental",
- "field_name": "aquarium_trade_introduction",
- "reasoning": "Pathway section page 5 | Primary introduction vector — ornamental trade"}
-```
+find_passage(query="introduced through aquarium trade ornamental", field_name="aquarium_trade_introduction", reasoning="Pathway section page 5 | Primary introduction vector — ornamental trade")
 
 ### Example 6: Bad extraction — one call for multiple pathways
 
@@ -239,11 +210,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no introduction or spread pathway information, output:
-
-```json
-{}
-```
+If the document contains no introduction or spread pathway information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with pathway information from your training data about this species.
 

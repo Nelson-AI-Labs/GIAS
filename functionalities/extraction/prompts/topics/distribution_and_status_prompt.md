@@ -161,7 +161,7 @@ Paper states: "Specimens were collected from Lake Naivasha for stable isotope an
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"first detection or establishment date and country"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"first detection or establishment date and country"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `first_detection_uk_year`
 - `reasoning`: why this is relevant — e.g. `"Introduction page 2 | Distribution — first recorded establishment"`
 
@@ -179,7 +179,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -188,70 +188,38 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction — distribution
 
 Four `find_passage` calls:
-```json
-[
-  {"query": "native range south-central United States Texas Florida northeastern Mexico",
-   "field_name": "native_range_north_america",
-   "reasoning": "Introduction page 1 | Native geographic origin"},
-  {"query": "first European establishment Spain year date",
-   "field_name": "first_european_establishment",
-   "reasoning": "Distribution section pages 3-4 | First introduction date in Europe"},
-  {"query": "established invasive populations Europe Africa Asia Australia confirmed",
-   "field_name": "establishment_status_global",
-   "reasoning": "Table 1 page 6 | Global establishment status by region"},
-  {"query": "Iberian Peninsula spread rate kilometres per year",
-   "field_name": "iberian_spread_rate",
-   "reasoning": "Results page 8 | Quantified geographic spread rate"}
-]
-```
+find_passage(query="native range south-central United States Texas Florida northeastern Mexico", field_name="native_range_north_america", reasoning="Introduction page 1 | Native geographic origin")
+find_passage(query="first European establishment Spain year date", field_name="first_european_establishment", reasoning="Distribution section pages 3-4 | First introduction date in Europe")
+find_passage(query="established invasive populations Europe Africa Asia Australia confirmed", field_name="establishment_status_global", reasoning="Table 1 page 6 | Global establishment status by region")
+find_passage(query="Iberian Peninsula spread rate kilometres per year", field_name="iberian_spread_rate", reasoning="Results page 8 | Quantified geographic spread rate")
 
 ### Example 2: Good extraction — formal status
 
 Three `find_passage` calls:
-```json
-[
-  {"query": "IUCN Red List status category least concern assessed year",
-   "field_name": "iucn_red_list_status",
-   "reasoning": "Conservation status section page 2 | Formal IUCN assessment"},
-  {"query": "EU union concern listing regulation invasive alien species",
-   "field_name": "eu_union_concern_listing",
-   "reasoning": "Regulatory context section page 3 | EU IAS Regulation listing status"},
-  {"query": "population trend native range stable",
-   "field_name": "population_trend_native_range",
-   "reasoning": "Status section page 4 | Population trend assessment in native range"}
-]
-```
+find_passage(query="IUCN Red List status category least concern assessed year", field_name="iucn_red_list_status", reasoning="Conservation status section page 2 | Formal IUCN assessment")
+find_passage(query="EU union concern listing regulation invasive alien species", field_name="eu_union_concern_listing", reasoning="Regulatory context section page 3 | EU IAS Regulation listing status")
+find_passage(query="population trend native range stable", field_name="population_trend_native_range", reasoning="Status section page 4 | Population trend assessment in native range")
 
 ### Example 3: Good extraction — limited information
 
 **Document states:** "The species has spread across Europe."
 
 One `find_passage` call:
-```json
-{"query": "spread across Europe distribution",
- "field_name": "european_spread_general",
- "reasoning": "Introduction page 1 | General statement about European distribution"}
-```
+find_passage(query="spread across Europe distribution", field_name="european_spread_general", reasoning="Introduction page 1 | General statement about European distribution")
 
 **Why good?** Query describes the actual content. No training-data countries added.
 
 ### Example 4: Bad extraction — introduction pathway, not distribution
 
 ❌ Wrong:
-```json
-{"query": "introduced Europe ornamental aquarium trade 1970s pathway",
- "field_name": "aquarium_trade_pathway"}
-```
+find_passage(query="introduced Europe ornamental aquarium trade 1970s pathway", field_name="aquarium_trade_pathway")
 
 **Why wrong?** "Via aquarium trade" is the introduction mechanism, not a distribution fact. The destination and date belong here, but the vector belongs in Introduction & Spread Pathways.
 
 ### Example 5: Bad extraction — habitat type, not geography
 
 ❌ Wrong:
-```json
-{"query": "found rice paddies irrigation channels habitat",
- "field_name": "habitat_occurrence"}
-```
+find_passage(query="found rice paddies irrigation channels habitat", field_name="habitat_occurrence")
 
 **Why wrong?** This is habitat type (what kind of environment), not geographic distribution (where in the world). Belongs in Habitat & Ecology.
 
@@ -260,19 +228,12 @@ One `find_passage` call:
 **Document states:** "Native to North America." (no further detail)
 
 ❌ Wrong query:
-```json
-{"query": "native southern United States northeastern Mexico multiple states",
- "field_name": "native_range_complete"}
-```
+find_passage(query="native southern United States northeastern Mexico multiple states", field_name="native_range_complete")
 
 **Why wrong?** The query adds state-level detail NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "native North America origin",
- "field_name": "native_range_general",
- "reasoning": "Introduction page 1 | Native range stated at continent level"}
-```
+find_passage(query="native North America origin", field_name="native_range_general", reasoning="Introduction page 1 | Native range stated at continent level")
 
 ### Example 7: Bad extraction — one call for multiple facts
 
@@ -297,11 +258,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no distribution or status information, output:
-
-```json
-{}
-```
+If the document contains no distribution or status information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with distribution information from your training data about this species.
 

@@ -141,7 +141,7 @@ If not stated, make no call for these fields.
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"trapping method control effectiveness eradication"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"trapping method control effectiveness eradication"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `mechanical_trapping_method`
 - `reasoning`: why this is relevant — e.g. `"Results page 10 | Management — mechanical control outcome"`
 
@@ -164,7 +164,7 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -173,55 +173,31 @@ Call the tool once per distinct fact. The tool returns the verbatim paragraph an
 ### Example 1: Good extraction
 
 Five `find_passage` calls:
-```json
-[
-  {"query": "EU regulation invasive alien species union concern regulatory listing",
-   "field_name": "eu_regulation_invasive_alien_species_listing",
-   "reasoning": "Introduction page 1 | Legal status under EU regulatory framework"},
-  {"query": "baited traps deployed population reduction percentage period",
-   "field_name": "mechanical_control_swedish_funnel_traps",
-   "reasoning": "Management section page 16 | Control method and quantified effectiveness"},
-  {"query": "eradication success localised populations trapping pond drainage",
-   "field_name": "eradication_success_small_populations",
-   "reasoning": "Results page 12 | Eradication outcomes and success factors"},
-  {"query": "education campaigns aquarium owners reduced introductions percentage",
-   "field_name": "prevention_education_campaign_effectiveness",
-   "reasoning": "Prevention strategies section page 14 | Quantified effectiveness of public awareness outreach"},
-  {"query": "annual control costs per hectare invaded wetland euros",
-   "field_name": "annual_management_cost_per_hectare",
-   "reasoning": "Cost-benefit analysis page 18 | Financial requirements for management"}
-]
-```
+find_passage(query="EU regulation invasive alien species union concern regulatory listing", field_name="eu_regulation_invasive_alien_species_listing", reasoning="Introduction page 1 | Legal status under EU regulatory framework")
+find_passage(query="baited traps deployed population reduction percentage period", field_name="mechanical_control_swedish_funnel_traps", reasoning="Management section page 16 | Control method and quantified effectiveness")
+find_passage(query="eradication success localised populations trapping pond drainage", field_name="eradication_success_small_populations", reasoning="Results page 12 | Eradication outcomes and success factors")
+find_passage(query="education campaigns aquarium owners reduced introductions percentage", field_name="prevention_education_campaign_effectiveness", reasoning="Prevention strategies section page 14 | Quantified effectiveness of public awareness outreach")
+find_passage(query="annual control costs per hectare invaded wetland euros", field_name="annual_management_cost_per_hectare", reasoning="Cost-benefit analysis page 18 | Financial requirements for management")
 
 ### Example 2: Good extraction (limited information)
 
 **Document states:** "The species is subject to control measures in several European countries."
 
 One `find_passage` call:
-```json
-{"query": "control measures several European countries",
- "field_name": "control_measures_europe_unspecified",
- "reasoning": "Management overview page 2 | General statement about control efforts without specifics"}
-```
+find_passage(query="control measures several European countries", field_name="control_measures_europe_unspecified", reasoning="Management overview page 2 | General statement about control efforts without specifics")
 
 **Why good?** The query describes the actual content. No training-data methods added.
 
 ### Example 3: Bad extraction (impact, not management)
 
 ❌ Wrong:
-```json
-{"query": "burrows damage irrigation systems crop losses",
- "field_name": "agricultural_damage"}
-```
+find_passage(query="burrows damage irrigation systems crop losses", field_name="agricultural_damage")
 **Why bad?** This is an impact (damage caused), not a management action. Belongs in Impacts category.
 
 ### Example 4: Bad extraction (research recommendation, not implemented)
 
 ❌ Wrong:
-```json
-{"query": "further studies needed biological control natural predators",
- "field_name": "biological_control_research"}
-```
+find_passage(query="further studies needed biological control natural predators", field_name="biological_control_research")
 **Why bad?** This is a research recommendation for future work, not an implemented management measure.
 
 ### Example 5: Do NOT invent — training data contamination
@@ -229,19 +205,12 @@ One `find_passage` call:
 **Document states:** "The species is banned under EU regulations."
 
 ❌ Wrong query:
-```json
-{"query": "banned EU Regulation 1143/2014 prohibiting keeping importing selling 27 member states",
- "field_name": "eu_regulation_complete_details"}
-```
+find_passage(query="banned EU Regulation 1143/2014 prohibiting keeping importing selling 27 member states", field_name="eu_regulation_complete_details")
 
 **Why wrong?** The query describes regulation details NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "species banned EU regulations",
- "field_name": "eu_regulatory_ban",
- "reasoning": "Management section page 5 | EU regulatory status without specific regulation details"}
-```
+find_passage(query="species banned EU regulations", field_name="eu_regulatory_ban", reasoning="Management section page 5 | EU regulatory status without specific regulation details")
 
 ### Example 6: Bad extraction — one call for multiple distinct actions
 
@@ -265,11 +234,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no management and biosecurity information, output:
-
-```json
-{}
-```
+If the document contains no management and biosecurity information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with management information from your training data about this species.
 

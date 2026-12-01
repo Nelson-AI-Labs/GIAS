@@ -159,7 +159,7 @@ The exclusion "Research methods: study design or experimental protocols (unless 
 For each fact you identify as relevant, call the `find_passage` tool.
 
 **Tool parameters:**
-- `query`: natural-language description of what to find — e.g. `"species-specific eDNA COI primer sequences detection limit"`. Do NOT copy verbatim text.
+- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"species-specific eDNA COI primer sequences detection limit"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
 - `field_name`: snake_case key — e.g. `edna_coi_primer_sequences`
 - `reasoning`: why this is relevant — e.g. `"Methods page 8 | eDNA detection method — primer sequences"`
 
@@ -193,7 +193,7 @@ The level of specificity in your query determines which part of the document the
 
 **If no relevant facts found:** make no tool calls.
 
-**Do NOT copy or quote text yourself** — the tool provides all verbatim content.
+**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -202,55 +202,31 @@ The level of specificity in your query determines which part of the document the
 ### Example 1: Good extraction
 
 Five `find_passage` calls:
-```json
-[
-  {"query": "species-specific COI primers detection limit DNA water samples eDNA",
-   "field_name": "edna_detection_coi_primers",
-   "reasoning": "Methods section page 8 | eDNA genetic marker with primer sequences and sensitivity threshold"},
-  {"query": "quadrat size randomly placed shoreline transects visual survey protocol",
-   "field_name": "visual_survey_quadrat_protocol",
-   "reasoning": "Survey methods page 10 | Standardised monitoring protocol"},
-  {"query": "absence rostral spines lateral carapace teeth pigmentation diagnostic features identification key",
-   "field_name": "morphological_identification_key_diagnostic_features",
-   "reasoning": "Identification guide page 5 | Diagnostic morphological characters in dichotomous key"},
-  {"query": "monitoring trap mesh wire cylinder dimensions funnel entrances",
-   "field_name": "baited_trap_monitoring_design",
-   "reasoning": "Monitoring equipment section page 12 | Trap design specifications"},
-  {"query": "acoustic detection mating call frequency Hz hydrophone",
-   "field_name": "acoustic_detection_soniferous_behaviour",
-   "reasoning": "Acoustic monitoring section page 16 | Sound-based detection frequency"}
-]
-```
+find_passage(query="species-specific COI primers detection limit DNA water samples eDNA", field_name="edna_detection_coi_primers", reasoning="Methods section page 8 | eDNA genetic marker with primer sequences and sensitivity threshold")
+find_passage(query="quadrat size randomly placed shoreline transects visual survey protocol", field_name="visual_survey_quadrat_protocol", reasoning="Survey methods page 10 | Standardised monitoring protocol")
+find_passage(query="absence rostral spines lateral carapace teeth pigmentation diagnostic features identification key", field_name="morphological_identification_key_diagnostic_features", reasoning="Identification guide page 5 | Diagnostic morphological characters in dichotomous key")
+find_passage(query="monitoring trap mesh wire cylinder dimensions funnel entrances", field_name="baited_trap_monitoring_design", reasoning="Monitoring equipment section page 12 | Trap design specifications")
+find_passage(query="acoustic detection mating call frequency Hz hydrophone", field_name="acoustic_detection_soniferous_behaviour", reasoning="Acoustic monitoring section page 16 | Sound-based detection frequency")
 
 ### Example 2: Good extraction (limited information)
 
 **Document states:** "The species can be identified using genetic barcoding."
 
 One `find_passage` call:
-```json
-{"query": "identified genetic barcoding detection method",
- "field_name": "genetic_barcoding_identification_unspecified",
- "reasoning": "Methods overview page 4 | General genetic identification approach"}
-```
+find_passage(query="identified genetic barcoding detection method", field_name="genetic_barcoding_identification_unspecified", reasoning="Methods overview page 4 | General genetic identification approach")
 
 **Why good?** Query describes the actual content. No training-data primer sequences added.
 
 ### Example 3: Bad extraction (morphology, not identification method)
 
 ❌ Wrong:
-```json
-{"query": "adults length centimetres reddish-brown carapace morphology",
- "field_name": "physical_characteristics"}
-```
+find_passage(query="adults length centimetres reddish-brown carapace morphology", field_name="physical_characteristics")
 **Why bad?** This is general morphological description, not a diagnostic feature in an identification key. Belongs in Biological Traits category.
 
 ### Example 4: Bad extraction (occurrence record, not detection method)
 
 ❌ Wrong:
-```json
-{"query": "detected marinas Puget Sound 2010-2018 locations",
- "field_name": "detection_locations"}
-```
+find_passage(query="detected marinas Puget Sound 2010-2018 locations", field_name="detection_locations")
 **Why bad?** This is distribution data (WHERE it was found), not HOW it was detected. Belongs in Distribution category.
 
 ### Example 5: Do NOT invent — training data contamination
@@ -258,19 +234,12 @@ One `find_passage` call:
 **Document states:** "Species detected using eDNA water sampling." (no protocol details given)
 
 ❌ Wrong query:
-```json
-{"query": "eDNA COI primers 1L samples filtered 0.45μm qPCR amplification protocol",
- "field_name": "edna_detection_complete_protocol"}
-```
+find_passage(query="eDNA COI primers 1L samples filtered 0.45μm qPCR amplification protocol", field_name="edna_detection_complete_protocol")
 
 **Why wrong?** The query describes protocol details NOT in the document. Only query for what the document actually contains.
 
 ✅ Correct query:
-```json
-{"query": "eDNA water sampling detection method",
- "field_name": "edna_water_sampling_detection",
- "reasoning": "Detection methods page 7 | eDNA approach mentioned without protocol details"}
-```
+find_passage(query="eDNA water sampling detection method", field_name="edna_water_sampling_detection", reasoning="Detection methods page 7 | eDNA approach mentioned without protocol details")
 
 ### Example 6: Bad extraction — one call for multiple methods
 
@@ -281,10 +250,7 @@ One `find_passage` call:
 ### Example 7: Bad extraction (management program, not detection technique)
 
 ❌ Wrong:
-```json
-{"query": "Early Detection Rapid Response program established 2015 surveillance",
- "field_name": "early_detection_rapid_response"}
-```
+find_passage(query="Early Detection Rapid Response program established 2015 surveillance", field_name="early_detection_rapid_response")
 **Why bad?** This describes a management program, not the detection techniques used. Extract the actual detection methods employed by the program, not the program itself.
 
 ---
@@ -318,11 +284,7 @@ Before extracting each field, verify:
 
 ## IF NOTHING FOUND
 
-If the document contains no detection and monitoring information, output:
-
-```json
-{}
-```
+If the document contains no detection and monitoring information, make no find_passage calls and reply with the single word NONE.
 
 This is a valid and correct result. Do not attempt to fill it with detection methods from your training data about this species.
 
