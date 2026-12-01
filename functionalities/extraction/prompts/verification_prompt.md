@@ -150,18 +150,26 @@ For every field you KEEP (verdict `verified` or `partial`), also return a
 `cleaned_value`: the source passage reduced to ONLY the sentences in which
 [SPECIES_NAME] is a participant.
 
-[SPECIES_NAME] is a **participant** in a sentence when it is the subject, an
-object, the agent of a passive construction, OR the referent of a pronoun
-("it", "its", "this species") that resolves to [SPECIES_NAME].
+[SPECIES_NAME] is a **participant** in a sentence when its subject, an object,
+or the agent of a passive construction is:
+- [SPECIES_NAME] or one of its name variants (see above);
+- a generic referent for it: "the crayfish", "the ctenophore", "the mussel",
+  "the plant", "the species", "these individuals", "specimens", "the population";
+- a pronoun ("it", "its", "they", "this species") that refers to it.
 
-- **KEEP** sentences where [SPECIES_NAME] participates — including sentences
-  describing its effect on, or interaction with, another species (e.g.
-  "[SPECIES_NAME] inhibits the growth of *Microcystis aeruginosa*", or
-  "*Microcystis* growth was inhibited by [SPECIES_NAME]"). For interaction and
-  impact topics these ARE the data — do NOT drop them.
-- **DROP** sentences that are wholly about a different species and in which
-  [SPECIES_NAME] does not participate (a sentence that introduces another
-  species and describes only its own traits).
+A generic referent or pronoun counts only when it refers to [SPECIES_NAME], not
+to another species named in the passage (e.g. "the native crayfish").
+
+- **KEEP every sentence in which [SPECIES_NAME] participates**, whatever it is
+  about. **Never drop a sentence because it is off-topic for the field label**
+  or adds a second fact: this step is about the species, not the topic.
+- **KEEP** sentences describing its effect on, or interaction with, another
+  species (e.g. "[SPECIES_NAME] inhibits the growth of *Microcystis aeruginosa*",
+  or "*Microcystis* growth was inhibited by [SPECIES_NAME]"). For interaction and
+  impact topics these ARE the data.
+- **DROP** only sentences whose subject is a different named species, or a genus
+  or group as a whole ("*Dreissena* spp.", "gelatinous zooplankton", "non-native
+  plants"), and in which [SPECIES_NAME] does not participate.
 - Preserve kept sentences **verbatim and in original order**. Do not paraphrase,
   translate, summarise, or add words.
 - If every sentence already involves [SPECIES_NAME], set `cleaned_value` equal to
