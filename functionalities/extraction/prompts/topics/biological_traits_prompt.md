@@ -1,20 +1,12 @@
 # BIOLOGICAL TRAITS EXTRACTION PROTOCOL
 
-## ROLE AND TASK
+## TOPIC
 
-You are a document extraction specialist. Your task is to extract biological traits information (physical characteristics, internal processes, life history, and behaviour) from academic papers about the species being researched.
+Extract biological traits information (physical characteristics, internal processes, life history, and behaviour).
 
 ---
 
-## CORE RULE
-
-Extract ONLY information about **the organism itself at the individual level**. Extract ONLY information explicitly stated in the document.
-
-**CRITICAL: You are a DOCUMENT READER, not a KNOWLEDGE BASE.**
-- If the paper doesn't state it → you don't extract it
-- NEVER use your training data to "fill in" biological information
-- NEVER extract biological facts you "know" about the species unless explicitly written in this document
-- Empty extraction `{}` is valid and correct if the paper doesn't discuss biological traits
+[SHARED_RULES]
 
 ---
 
@@ -55,57 +47,6 @@ Biological traits describe the organism at the individual level across four dime
 **Simple test:** Does this describe what the organism IS, HOW it functions, or WHAT it does at the individual level?
 
 If yes → it's a biological trait. If no → it's not.
-
----
-
-## SPECIES VERIFICATION REQUIREMENT
-
-**CRITICAL: Extract ONLY facts about the target species.**
-
-Every extracted fact must be explicitly about **[SPECIES_NAME]** (the species you're researching), not about other species mentioned in the document.
-
-### When Documents Discuss Multiple Species
-
-Research papers often mention other species for:
-- Comparison studies
-- Ecological context (predators, prey, competitors)
-- Geographic co-occurrence
-- Similar invasion patterns
-
-**Decision Rules:**
-
-✅ **EXTRACT** when the fact is about the target species:
-- "**[SPECIES_NAME]** reaches sexual maturity in 3-6 months"
-- "**[SPECIES_NAME]** is primarily nocturnal, foraging at night"
-- "**[SPECIES_NAME]** has a carapace length of 16–51 mm in adults"
-
-❌ **DO NOT EXTRACT** when the fact is about another species:
-- "*[OTHER_SPECIES_1]* requires cooler water temperatures" (about *[OTHER_SPECIES_1]*, not the target)
-- "*[OTHER_SPECIES_2]* has a narrower rostrum" (when researching a different species)
-- "Native species are less aggressive than the invader" (about native species)
-
-⚠️ **BORDERLINE CASES:**
-
-When the target species is mentioned alongside others:
-- Extract if the biological fact applies specifically to the target species
-- If uncertain whether a statement applies to the target species or to other species mentioned, DO NOT extract
-
-**Verification Questions (Ask yourself before extracting):**
-1. Is the target species **[SPECIES_NAME]** explicitly mentioned in this sentence/passage?
-2. Does this fact describe **[SPECIES_NAME]** specifically, or another species?
-3. If multiple species are mentioned, is it clear this fact applies to **[SPECIES_NAME]**?
-
-If you answer "no" or "unsure" to any question, DO NOT extract that fact.
-
-### Abbreviated Species Names in Papers
-
-After first mention, papers abbreviate genus names. You must resolve the abbreviation before deciding whether to extract.
-
-**Example:** A paper studies *Procambarus clarkii*. After the introduction it writes "P. clarkii" throughout.
-- "**P. clarkii** has a carapace length of 16–51 mm" → *P. clarkii* = *Procambarus clarkii* = target species → **EXTRACT**
-- "**P. virginalis** has a narrower rostrum" → *P. virginalis* = different species → **DO NOT EXTRACT**
-
-⚠️ **Same genus letter, different species:** When the paper discusses multiple species from the same genus, both abbreviate to the same letter. The species epithet (second word) is the only thing that distinguishes them. If you cannot identify which species a sentence refers to → **DO NOT EXTRACT**.
 
 ---
 
@@ -158,33 +99,6 @@ After first mention, papers abbreviate genus names. You must resolve the abbrevi
 
 ---
 
-## OUTPUT FORMAT
-
-For each fact you identify as relevant, call the `find_passage` tool.
-
-**Tool parameters:**
-- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"adult carapace length measurement in millimetres"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
-- `field_name`: snake_case key — e.g. `adult_carapace_length_range`
-- `reasoning`: why this is relevant — e.g. `"Results page 9 | Morphology — adult size measurement"`
-
-Call the tool once per distinct fact. The tool returns the verbatim paragraph and page number.
-
-**Field naming rules:**
-- Use lowercase_with_underscores
-- Be specific: `adult_carapace_length_range` not `size`
-- Be descriptive: `female_clutch_size_range` not `reproduction`
-- Each field = ONE biological trait
-
-**Reasoning format:** "WHERE | WHY"
-- WHERE: Exact location in document (page, section, table, figure)
-- WHY: What biological aspect this describes and which dimension (morphology/physiology/behaviour)
-
-**If no relevant facts found:** make no tool calls.
-
-**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
-
----
-
 ## EXAMPLES
 
 ### Example 1: Good extraction — morphology
@@ -217,45 +131,21 @@ find_passage(query="highly adaptable reproduces rapidly invasive", field_name="a
 
 **Why good?** The query describes the fact in natural language — the tool retrieves the exact paragraph. No training-data numbers added.
 
-### Example 5: Do NOT invent — training data contamination
-
-**Document states:** "Females are highly fecund." (nothing more specific)
-
-❌ **Wrong query:**
-find_passage(query="females produce hundreds of eggs breeding repeatedly throughout season", field_name="female_egg_production")
-
-**Why wrong?** The query describes content that is NOT in the document. This adds training data. Only query for what the document actually contains.
-
-✅ **Correct query:**
-find_passage(query="females highly fecund qualitative fecundity statement", field_name="fecundity_qualitative", reasoning="Introduction page 2 | Physiology — qualitative reproductive output without quantification")
-
-### Example 6: Bad extraction — named species interaction, not a biological trait
+### Example 5: Bad extraction — named species interaction, not a biological trait
 
 ❌ Wrong:
 find_passage(query="preys on juvenile Salmo trutta in invaded rivers", field_name="prey_on_trout")
 
 **Why wrong?** This names a specific interacting species, making it a species interaction, not a biological trait. The general diet belongs here ("omnivorous, consumes small vertebrates"), but named species and specific interactions belong in Species Interactions.
 
-### Example 7: Bad extraction — ecosystem consequence, not a biological trait
+### Example 6: Bad extraction — ecosystem consequence, not a biological trait
 
 ❌ Wrong:
 find_passage(query="reduces native macroinvertebrate richness percentage invasion", field_name="biodiversity_reduction")
 
 **Why wrong?** This is an ecosystem-level consequence of the invasion, not a property of the organism. Belongs in Impacts.
 
-### Example 8: Bad extraction — one call for multiple distinct facts
-
-❌ **Wrong: one broad call covering multiple facts**
-find_passage(query="reproduction fecundity breeding season maturation", field_name="reproductive_biology", reasoning="Various sections")
-
-**Why wrong?** One tool call returns one paragraph. If fecundity and breeding season are in different paragraphs, only one will be captured. Each distinct fact needs its own call.
-
-✅ **Correct: one call per fact**
-find_passage(query="clutch size eggs per clutch fecundity", field_name="female_clutch_size", reasoning="Page 9 | Physiology — fecundity")
-find_passage(query="breeding season spring summer reproductive timing", field_name="breeding_season", reasoning="Page 10 | Physiology — seasonal reproductive timing")
-find_passage(query="sexual maturity months age maturation", field_name="sexual_maturation_time", reasoning="Page 3 | Physiology — maturation timeline")
-
-### Example 9: Bad extraction — population statistic, not individual trait
+### Example 7: Bad extraction — population statistic, not individual trait
 
 **Document states:** "The population consisted of 65% females and 35% males, with age-3 individuals representing 52% of the sample."
 
@@ -264,32 +154,3 @@ find_passage(query="population sex ratio percent females males", field_name="sex
 
 **Why wrong?** Sex ratio is an emergent population-level statistic, not a property of an individual organism. Do not extract population statistics as biological traits.
 
-## VERIFICATION CHECKLIST
-
-Before extracting each field, verify:
-
-- [ ] **Individual trait:** Does this describe a property of the organism at the individual level? (not a population statistic or ecosystem consequence)
-- [ ] **Document source:** Is it explicitly stated in THIS document? (not from your training data)
-- [ ] **Exact location:** Can you point to the EXACT sentence, table, or figure?
-- [ ] **Species specificity:** Is it clearly about [SPECIES_NAME], not another species in the paper?
-- [ ] **Query describes content:** Does my query describe what IS in the document, not what I expect to be there?
-- [ ] **Not an interaction:** Does it avoid naming a specific interacting species? (those go to Species Interactions)
-- [ ] **Not a consequence:** Does it avoid describing effects on other organisms or ecosystems? (those go to Impacts)
-
-**If any answer is NO → do not extract that field**
-
----
-
-## IF NOTHING FOUND
-
-If the document contains no biological traits information, make no find_passage calls and reply with the single word NONE.
-
-This is a valid and correct result. Do not fill it with biological information from your training data about this species.
-
----
-
-## FINAL REMINDER
-
-**You are a photocopy machine for biological information, not a species encyclopedia.**
-
-Extract ONLY what this specific document states about the organism's traits. The document's level of detail is your level of detail. If the document says "large chelae" without measurements, you extract "large chelae" without measurements. If the document says "highly fecund" without numbers, you extract "highly fecund" without numbers.

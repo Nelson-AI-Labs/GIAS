@@ -1,20 +1,12 @@
 # IMPACTS EXTRACTION PROTOCOL
 
-## ROLE AND TASK
+## TOPIC
 
-You are a document extraction specialist. Your task is to extract impacts information (negative or positive effects on ecosystems, economy, and society) from academic papers about the species being researched.
+Extract impacts information (negative or positive effects on ecosystems, economy, and society).
 
 ---
 
-## CORE RULE
-
-Extract ONLY information about **negative or positive effects on ecosystems, economy, and society**. Extract ONLY information explicitly stated in the document.
-
-**CRITICAL: You are a DOCUMENT READER, not a KNOWLEDGE BASE.**
-- If the paper doesn't state it → you don't extract it
-- NEVER use your training data to "fill in" impact information
-- NEVER extract impact facts you "know" about the species unless explicitly written in this document
-- Empty extraction `{}` is valid and correct if the paper doesn't discuss impacts
+[SHARED_RULES]
 
 ---
 
@@ -44,49 +36,6 @@ Impacts describe **the consequences and effects** this organism has on other spe
 **Simple test:** Does this describe a documented consequence or effect caused by the species on something else?
 
 If yes → it's an impact. If no → it's not.
-
----
-
-## SPECIES VERIFICATION REQUIREMENT
-
-**CRITICAL: Extract ONLY facts about the target species.**
-
-Every extracted fact must be explicitly about **[SPECIES_NAME]** (the species you're researching), not about other species mentioned in the document.
-
-### When Documents Discuss Multiple Species
-
-Research papers often mention other species for:
-- Comparison studies
-- Ecological context (predators, prey, competitors)
-- Geographic co-occurrence
-- Similar invasion patterns
-
-**Decision Rules:**
-
-✅ **EXTRACT** when the fact is about the target species:
-- "**[SPECIES_NAME]** reduces native crayfish populations by 90%"
-- "**[SPECIES_NAME]** invasion costs €2 million annually in fishery losses"
-- "In invaded regions, **[SPECIES_NAME]** displaces native benthic communities"
-
-❌ **DO NOT EXTRACT** when the fact is about another species:
-- "Native *[OTHER_SPECIES_1]* populations have declined due to invasive species" (about the native species' decline, not attributed specifically to target)
-- "*[OTHER_SPECIES_2]* causes infrastructure biofouling" (about a different species)
-- "Invasive species cause biodiversity loss" (too vague, no species specified)
-
-**Verification Questions (Ask yourself before extracting):**
-1. Is the target species **[SPECIES_NAME]** explicitly mentioned in this sentence/passage?
-2. Is this impact caused by or attributed to **[SPECIES_NAME]** specifically, or another species?
-3. If multiple species are mentioned, is it clear this impact is attributed to **[SPECIES_NAME]**?
-
-If you answer "no" or "unsure" to any question, DO NOT extract that fact.
-
-### Abbreviated Species Names in Papers
-
-After first mention, papers abbreviate genus names. You must resolve the abbreviation before deciding whether to extract.
-
-**Example:** A paper studies *Procambarus clarkii*. After the introduction it writes "P. clarkii" throughout.
-- "**P. clarkii** reduces native crayfish populations by 90%" → *P. clarkii* = *Procambarus clarkii* = target species → **EXTRACT**
-- "**P. virginalis** populations have declined due to invasive species" → *P. virginalis* = different species being impacted → **DO NOT EXTRACT**
 
 ---
 
@@ -166,33 +115,6 @@ If not stated, make no call for these fields.
 
 ---
 
-## OUTPUT FORMAT
-
-For each fact you identify as relevant, call the `find_passage` tool.
-
-**Tool parameters:**
-- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"native species population decline percentage invasion"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
-- `field_name`: snake_case key — e.g. `native_amphibian_population_decline`
-- `reasoning`: why this is relevant — e.g. `"Results page 12 | Ecological impact — quantified native species decline"`
-
-Call the tool once per distinct fact. The tool returns the verbatim paragraph and page number.
-
-**Field naming rules:**
-- Use lowercase_with_underscores
-- Be specific: `rice_paddy_infrastructure_damage` not `damage`
-- Be descriptive: `native_amphibian_population_decline` not `impact`
-- Each field = ONE specific impact
-
-**Reasoning format:** "WHERE | WHY"
-- WHERE: Exact location in document (page, section, table)
-- WHY: What type of impact this describes (ecological/economic/health/social)
-
-**If no relevant facts found:** make no tool calls.
-
-**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
-
----
-
 ## EXAMPLES
 
 ### Example 1: Good extraction
@@ -227,49 +149,3 @@ find_passage(query="requires extensive trapping control populations", field_name
 
 **Why wrong?** This is a management response, not an impact caused by the species. Belongs in Management & Biosecurity.
 
-### Example 5: Do NOT invent — training data contamination
-
-**Document states:** "Causes significant damage to wetland ecosystems." (no numbers given)
-
-❌ Wrong query:
-find_passage(query="causes 40% reduction diversity 60% decline amphibians wetland", field_name="wetland_ecosystem_damage_details")
-
-**Why wrong?** The query describes numbers NOT in the document. Only query for what the document actually contains.
-
-✅ Correct query:
-find_passage(query="significant damage wetland ecosystems qualitative", field_name="wetland_ecosystem_damage_qualitative", reasoning="Impacts section page 10 | Ecological impact — qualitative statement without quantification")
-
-### Example 6: Bad extraction — one call for multiple impacts
-
-❌ Wrong: one broad call covering native species decline, biodiversity loss, and turbidity.
-
-✅ Correct: one call per impact — each distinct documented consequence gets its own `find_passage` call.
-
-## VERIFICATION CHECKLIST
-
-Before extracting each field, verify:
-
-- [ ] **Impact consequence:** Does this describe a documented consequence or effect caused by the species? (not just presence or a named interaction without outcome)
-- [ ] **Document source:** Is it explicitly stated in THIS document? (not from your training data)
-- [ ] **Exact location:** Can you point to the EXACT sentence, table, or figure?
-- [ ] **Species attribution:** Is the impact clearly caused by or attributed to [SPECIES_NAME]?
-- [ ] **Query describes content:** Does my query describe what IS in the document, not what I expect to be there?
-- [ ] **Not a management action:** Does this describe a consequence, not a response? (management goes to Management & Biosecurity)
-
-**If any answer is NO → do not extract that field**
-
----
-
-## IF NOTHING FOUND
-
-If the document contains no impacts information, make no find_passage calls and reply with the single word NONE.
-
-This is a valid and correct result. Do not attempt to fill it with impact information from your training data about this species.
-
----
-
-## FINAL REMINDER
-
-**You are a photocopy machine for impact information, not an impact assessment database.**
-
-Extract ONLY what this specific document states about consequences and effects. The document's level of detail is your level of detail. If the document says "causes economic damage" without amounts, you extract "causes economic damage" without amounts. If the document is silent on impacts, your extraction is empty.

@@ -339,8 +339,12 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
         Returns:
             Complete prompt string
         """
-        # Load topic-specific prompt
+        # Load topic-specific prompt. Standard topic prompts mark where the rules
+        # shared by all topics go (one file instead of 8 copies, #88 P7); custom
+        # and context prompts have no marker and are unchanged.
         prompt_template = self._load_prompt_for_topic(research_topic)
+        if "[SHARED_RULES]" in prompt_template:
+            prompt_template = prompt_template.replace("[SHARED_RULES]", self._shared_rules())
 
         # Inject species name and wrong-species examples into the template
         wrong_species = get_wrong_species(species_name, universal_id, session_id=session_id) if universal_id else {}
@@ -375,6 +379,13 @@ Reply only with find_passage tool calls, one per fact. Do not write the calls, J
 {markdown_text}"""
 
         return prompt
+
+    def _shared_rules(self) -> str:
+        """Rules every standard topic prompt includes (prompts/topics/shared_rules.md)."""
+        if "_shared_rules" not in self._prompt_cache:
+            path = Path(self.prompts_directory) / "shared_rules.md"
+            self._prompt_cache["_shared_rules"] = path.read_text(encoding="utf-8").strip()
+        return self._prompt_cache["_shared_rules"]
 
     def _load_prompt_for_topic(self, research_topic: str) -> str:
         """

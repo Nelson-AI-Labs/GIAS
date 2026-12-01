@@ -1,20 +1,12 @@
 # DETECTION & MONITORING EXTRACTION PROTOCOL
 
-## ROLE AND TASK
+## TOPIC
 
-You are a document extraction specialist, your task is to extract detection and monitoring information (identification methods, survey techniques, monitoring technologies, and detection tools) from academic papers about the species being researched.
+Extract detection and monitoring information (identification methods, survey techniques, monitoring technologies, and detection tools).
 
 ---
 
-## CORE RULE
-
-Extract ONLY information about **METHODS or TOOLS for finding, identifying, or tracking this species**. Extract ONLY information explicitly stated in the document.
-
-**CRITICAL: You are a DOCUMENT READER, not a KNOWLEDGE BASE.**
-- If the paper doesn't state it → you don't extract it
-- NEVER use your training data to "fill in" detection/monitoring information
-- NEVER extract detection methods you "know" about the species unless explicitly written in this document
-- Empty extraction `{}` is valid and correct if the paper doesn't discuss detection and monitoring
+[SHARED_RULES]
 
 ---
 
@@ -33,57 +25,6 @@ Detection & Monitoring describes **METHODS and TOOLS for finding or tracking thi
 "This organism can be detected/identified/monitored using ___________"
 
 If yes → it's detection/monitoring. If no → it's not.
-
----
-
-## SPECIES VERIFICATION REQUIREMENT
-
-**CRITICAL: Extract ONLY facts about the target species.**
-
-Every extracted fact must be explicitly about **[SPECIES_NAME]** (the species you're researching), not about other species mentioned in the document.
-
-### When Documents Discuss Multiple Species
-
-Research papers often mention other species for:
-- Comparison studies
-- Ecological context (predators, prey, competitors)
-- Geographic co-occurrence
-- Similar invasion patterns
-
-**Decision Rules:**
-
-✅ **EXTRACT** when the fact is about the target species:
-- "**[SPECIES_NAME]** can be detected using eDNA primers targeting the COI gene"
-- "Minnow traps baited with fish pellets are effective for detecting **[SPECIES_NAME]**"
-- "A dichotomous identification key for **[SPECIES_NAME]** uses rostrum shape as a diagnostic feature"
-
-❌ **DO NOT EXTRACT** when the fact is about another species:
-- "eDNA methods detect *[OTHER_SPECIES_1]* in water samples" (when researching a different species)
-- "*[OTHER_SPECIES_2]* can be distinguished by a narrower rostrum" (about a different species)
-- "Trapping protocols are used for multiple invasive species" (too vague)
-
-⚠️ **BORDERLINE CASES:**
-
-When the target species is mentioned alongside others:
-- Extract if the detection/monitoring method applies specifically to the target species
-- If uncertain whether a method is specifically for the target species or a group of species, DO NOT extract
-
-**Verification Questions (Ask yourself before extracting):**
-1. Is the target species **[SPECIES_NAME]** explicitly mentioned in this sentence/passage?
-2. Does this detection/monitoring method apply to **[SPECIES_NAME]** specifically, or to a different species?
-3. If multiple species are mentioned, is it clear this method targets **[SPECIES_NAME]**?
-
-If you answer "no" or "unsure" to any question, DO NOT extract that fact.
-### Abbreviated Species Names in Papers
-
-After first mention, papers abbreviate genus names. You must resolve the abbreviation before deciding whether to extract.
-
-**Example:** A paper studies *Procambarus clarkii*. After the introduction it writes "P. clarkii" throughout.
-- "**P. clarkii** can be detected using eDNA primers targeting the COI gene" → *P. clarkii* = *Procambarus clarkii* = target species → **EXTRACT**
-- "eDNA methods detect **P. virginalis** in water samples" → *P. virginalis* = different species → **DO NOT EXTRACT**
-
-⚠️ **Same genus letter, different species:** When the paper discusses multiple species from the same genus, both abbreviate to the same letter (e.g., both become "P. ..."). The species epithet (second word) is the only thing that distinguishes them. If you cannot identify which species a sentence refers to from the epithet → **DO NOT EXTRACT**.
-
 
 ---
 
@@ -154,18 +95,9 @@ The exclusion "Research methods: study design or experimental protocols (unless 
 
 ---
 
-## OUTPUT FORMAT
+## QUERY TIPS FOR THIS TOPIC
 
-For each fact you identify as relevant, call the `find_passage` tool.
-
-**Tool parameters:**
-- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"species-specific eDNA COI primer sequences detection limit"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
-- `field_name`: snake_case key — e.g. `edna_coi_primer_sequences`
-- `reasoning`: why this is relevant — e.g. `"Methods page 8 | eDNA detection method — primer sequences"`
-
-Call the tool once per distinct fact. The tool returns the verbatim paragraph and page number.
-
-**CRITICAL — For protocol data in Methods sections and Tables:**
+**For protocol data in Methods sections and Tables:**
 
 A paper's abstract summarises its methods in general terms. A generic query like `"eDNA COI primers detection"` may retrieve the abstract instead of the Methods table, because the abstract mentions the same terms at a higher level.
 
@@ -180,20 +112,6 @@ When looking for technical protocol details, make your query specific enough to 
 | Field detection rates | `"eDNA detection comparison trapping"` | `"percentage ponds detected positive confirmed presence Fisher exact kappa"` |
 
 The level of specificity in your query determines which part of the document the tool retrieves. If the abstract could answer your query, make it more specific.
-
-**Field naming rules:**
-- Use lowercase_with_underscores
-- Be specific: `edna_coi_primer_sequence` not `detection`
-- Be descriptive: `visual_survey_transect_protocol` not `monitoring`
-- Each field = ONE specific method or tool
-
-**Reasoning format:** "WHERE | WHY"
-- WHERE: Exact location in document (page, section, table)
-- WHY: What detection/monitoring method type this describes
-
-**If no relevant facts found:** make no tool calls.
-
-**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
 
 ---
 
@@ -229,25 +147,7 @@ find_passage(query="adults length centimetres reddish-brown carapace morphology"
 find_passage(query="detected marinas Puget Sound 2010-2018 locations", field_name="detection_locations")
 **Why bad?** This is distribution data (WHERE it was found), not HOW it was detected. Belongs in Distribution category.
 
-### Example 5: Do NOT invent — training data contamination
-
-**Document states:** "Species detected using eDNA water sampling." (no protocol details given)
-
-❌ Wrong query:
-find_passage(query="eDNA COI primers 1L samples filtered 0.45μm qPCR amplification protocol", field_name="edna_detection_complete_protocol")
-
-**Why wrong?** The query describes protocol details NOT in the document. Only query for what the document actually contains.
-
-✅ Correct query:
-find_passage(query="eDNA water sampling detection method", field_name="edna_water_sampling_detection", reasoning="Detection methods page 7 | eDNA approach mentioned without protocol details")
-
-### Example 6: Bad extraction — one call for multiple methods
-
-❌ Wrong: one broad call covering eDNA, quadrat surveys, transects, and baited traps.
-
-✅ Correct: one call per detection method — each distinct technique gets its own `find_passage` call.
-
-### Example 7: Bad extraction (management program, not detection technique)
+### Example 5: Bad extraction (management program, not detection technique)
 
 ❌ Wrong:
 find_passage(query="Early Detection Rapid Response program established 2015 surveillance", field_name="early_detection_rapid_response")
@@ -265,33 +165,5 @@ find_passage(query="Early Detection Rapid Response program established 2015 surv
 ✗ "Rostrum length 2-3cm" → NO (general measurement)
 ✓ "Rostrum length >2.5cm separates from *Species B* in dichotomous key" → YES (key discriminator)
 
-**If the morphological feature is just descriptive knowledge, it belongs in Morphological Traits category. Only extract morphological features when they are explicitly part of identification protocols, keys, or field guides.**
+**If the morphological feature is just descriptive knowledge, it belongs in the Biological Traits topic. Only extract morphological features when they are explicitly part of identification protocols, keys, or field guides.**
 
-## VERIFICATION CHECKLIST
-
-Before extracting each field, verify:
-
-- [ ] **Detection/monitoring method:** Does this describe a TECHNIQUE, PROTOCOL, or TOOL for finding/identifying/tracking? (not general biology or occurrence data)
-- [ ] **Document source:** Is it explicitly stated in THIS document? (not from your training data about typical detection methods)
-- [ ] **Exact location:** Can you point to the EXACT sentence, table, or figure where it's stated?
-- [ ] **Query describes content:** Does my query describe what IS in the document, not what I expect to be there?
-- [ ] **Method not outcome:** Is it about HOW to detect? (not WHERE it was detected or WHAT was found)
-- [ ] **Identification context:** If morphological, is it part of an identification key/protocol? (not general description)
-
-**If any answer is NO → don't extract that field**
-
----
-
-## IF NOTHING FOUND
-
-If the document contains no detection and monitoring information, make no find_passage calls and reply with the single word NONE.
-
-This is a valid and correct result. Do not attempt to fill it with detection methods from your training data about this species.
-
----
-
-## FINAL REMINDER
-
-**You are a photocopy machine for detection/monitoring information, not a field guide database.**
-
-Extract ONLY what this specific document states about identification methods, survey protocols, and monitoring techniques. The document's level of detail is your level of detail. If the document says "detected using eDNA" without primer sequences, you extract "detected using eDNA" without primer sequences. If the document is silent on detection and monitoring, your extraction is empty.

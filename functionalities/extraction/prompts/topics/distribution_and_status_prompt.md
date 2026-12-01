@@ -1,20 +1,12 @@
 # DISTRIBUTION & STATUS EXTRACTION PROTOCOL
 
-## ROLE AND TASK
+## TOPIC
 
-You are a document extraction specialist. Your task is to extract distribution and status information (geographic occurrence, invasion history, establishment status, and formal conservation or regulatory listings) from academic papers about the species being researched.
+Extract distribution and status information (geographic occurrence, invasion history, establishment status, and formal conservation or regulatory listings).
 
 ---
 
-## CORE RULE
-
-Extract ONLY information about **where the organism occurs geographically, when it was detected or established there, and its formal conservation or regulatory status**. Extract ONLY information explicitly stated in the document.
-
-**CRITICAL: You are a DOCUMENT READER, not a KNOWLEDGE BASE.**
-- If the paper doesn't state it → you don't extract it
-- NEVER use your training data to "fill in" distribution or status information
-- NEVER extract geographic facts you "know" about the species unless explicitly written in this document
-- Empty extraction `{}` is valid and correct if the paper doesn't discuss distribution or status
+[SHARED_RULES]
 
 ---
 
@@ -40,49 +32,6 @@ This topic covers two linked questions:
 **Simple test:** Does this describe WHERE the species occurs, WHEN it arrived somewhere, or what its FORMAL STATUS is?
 
 If yes → it's distribution & status. If no → it's not.
-
----
-
-## SPECIES VERIFICATION REQUIREMENT
-
-**CRITICAL: Extract ONLY facts about the target species.**
-
-Every extracted fact must be explicitly about **[SPECIES_NAME]** (the species you're researching), not about other species mentioned in the document.
-
-### When Documents Discuss Multiple Species
-
-Research papers often mention other species for:
-- Comparison studies
-- Ecological context (predators, prey, competitors)
-- Geographic co-occurrence
-- Similar invasion patterns
-
-**Decision Rules:**
-
-✅ **EXTRACT** when the fact is about the target species:
-- "**[SPECIES_NAME]** is native to North America and introduced in Europe"
-- "**[SPECIES_NAME]** was first recorded in the UK in 1976"
-- "**[SPECIES_NAME]** is listed as a species of Union Concern under EU Regulation 1143/2014"
-
-❌ **DO NOT EXTRACT** when the fact is about another species:
-- "*[OTHER_SPECIES_1]* is restricted to Western Europe" (about *[OTHER_SPECIES_1]*, not the target)
-- "Native species have declined across the same range" (about native species)
-- "Co-occurring invasives were first detected in 2005" (about other invasives)
-
-**Verification Questions (Ask yourself before extracting):**
-1. Is the target species **[SPECIES_NAME]** explicitly mentioned in this sentence/passage?
-2. Does this fact describe **[SPECIES_NAME]** specifically, or another species?
-3. If multiple species are mentioned, is it clear this fact applies to **[SPECIES_NAME]**?
-
-If you answer "no" or "unsure" to any question, DO NOT extract that fact.
-
-### Abbreviated Species Names in Papers
-
-After first mention, papers abbreviate genus names. You must resolve the abbreviation before deciding whether to extract.
-
-**Example:** A paper studies *Procambarus clarkii*. After the introduction it writes "P. clarkii" throughout.
-- "**P. clarkii** established populations in Spain" → *P. clarkii* = *Procambarus clarkii* = target species → **EXTRACT**
-- "**P. virginalis** was recorded at the same sites" → *P. virginalis* = different species → **DO NOT EXTRACT**
 
 ---
 
@@ -156,33 +105,6 @@ Paper states: "Specimens were collected from Lake Naivasha for stable isotope an
 
 ---
 
-## OUTPUT FORMAT
-
-For each fact you identify as relevant, call the `find_passage` tool.
-
-**Tool parameters:**
-- `query`: the distinctive words of the sentence that states the fact: numbers, units, dates, place names, technical terms (e.g. `"first detection or establishment date and country"`). Copying 4–10 exact words from that sentence is good. Do NOT put the species name or generic words (species, invasive, study, paper) in the query.
-- `field_name`: snake_case key — e.g. `first_detection_uk_year`
-- `reasoning`: why this is relevant — e.g. `"Introduction page 2 | Distribution — first recorded establishment"`
-
-Call the tool once per distinct fact. The tool returns the verbatim paragraph and page number.
-
-**Field naming rules:**
-- Use lowercase_with_underscores
-- Be specific: `first_detection_uk_year` not `detection`
-- Be descriptive: `eu_union_concern_listing` not `status`
-- Each field = ONE distribution or status fact
-
-**Reasoning format:** "WHERE | WHY"
-- WHERE: Exact location in document (page, section, table, map)
-- WHY: What distribution or status aspect this describes
-
-**If no relevant facts found:** make no tool calls.
-
-**Do NOT write passage text in your reply** — the tool returns the verbatim paragraph.
-
----
-
 ## EXAMPLES
 
 ### Example 1: Good extraction — distribution
@@ -223,49 +145,3 @@ find_passage(query="found rice paddies irrigation channels habitat", field_name=
 
 **Why wrong?** This is habitat type (what kind of environment), not geographic distribution (where in the world). Belongs in Habitat & Ecology.
 
-### Example 6: Do NOT invent — training data contamination
-
-**Document states:** "Native to North America." (no further detail)
-
-❌ Wrong query:
-find_passage(query="native southern United States northeastern Mexico multiple states", field_name="native_range_complete")
-
-**Why wrong?** The query adds state-level detail NOT in the document. Only query for what the document actually contains.
-
-✅ Correct query:
-find_passage(query="native North America origin", field_name="native_range_general", reasoning="Introduction page 1 | Native range stated at continent level")
-
-### Example 7: Bad extraction — one call for multiple facts
-
-❌ Wrong: one broad call covering native range, invasive range in Europe, and invasive range in Asia.
-
-✅ Correct: one call per distribution fact — each distinct geographic claim gets its own `find_passage` call.
-
-## VERIFICATION CHECKLIST
-
-Before extracting each field, verify:
-
-- [ ] **Geographic or status information:** Does this describe WHERE, WHEN, or FORMAL STATUS? (not habitat type or ecological impact)
-- [ ] **Document source:** Is it explicitly stated in THIS document? (not from your training data)
-- [ ] **Exact location:** Can you point to the EXACT sentence, table, map, or figure?
-- [ ] **Species specificity:** Is it clearly about [SPECIES_NAME], not another species in the paper?
-- [ ] **Query describes content:** Does my query describe what IS in the document, not what I expect to be there?
-- [ ] **Not a pathway:** Does it avoid describing HOW it arrived? (vectors go to Introduction & Spread Pathways)
-
-**If any answer is NO → do not extract that field**
-
----
-
-## IF NOTHING FOUND
-
-If the document contains no distribution or status information, make no find_passage calls and reply with the single word NONE.
-
-This is a valid and correct result. Do not attempt to fill it with distribution information from your training data about this species.
-
----
-
-## FINAL REMINDER
-
-**You are a photocopy machine for distribution and status information, not a biogeography database.**
-
-Extract ONLY what this specific document states about geographic occurrence and formal status. If the document says "native to North America" without detail, you extract "native to North America" without detail. If the document mentions a regulatory listing, extract it as stated. If the document is silent on distribution or status, your extraction is empty.
