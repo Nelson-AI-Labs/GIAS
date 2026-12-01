@@ -6,6 +6,7 @@ WRiMS API Module
 Interface for retrieving marine species introduction data from the World Register of Introduced Marine Species (WRiMS)
 """
 
+from core.utils.config_loader import get_contact_email
 from core.utils.http_client import http_get
 import requests
 import json
@@ -35,7 +36,7 @@ WRIMS_BASE = "https://www.marinespecies.org/introduced"
 
 # Request headers
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+    'User-Agent': f'GuardIAS/1.0 (contact: {get_contact_email()})',
     'Accept': 'application/json',
     'Accept-Language': 'en-US,en;q=0.9',
 }
