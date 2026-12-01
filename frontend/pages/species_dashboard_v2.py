@@ -141,7 +141,8 @@ def _render_common_names_panel(tax_data: dict, tax_identity_raw: dict) -> None:
     """
     UNCLASSIFIED = "Unclassified language"
 
-    raw_buckets = tax_data.get('vernacular_names', {}).copy()
+    # Copy each list too: tax_data may be cached, and the EASIN names below are appended in place (#63).
+    raw_buckets = {lang: list(names) for lang, names in tax_data.get('vernacular_names', {}).items()}
 
     # EASIN common_names carry no language code → unclassified bucket
     for entry in tax_identity_raw.get('common_names', []):
