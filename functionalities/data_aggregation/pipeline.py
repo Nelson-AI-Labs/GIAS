@@ -85,7 +85,7 @@ class ReportGeneratorComponent:
         try:
             # Create filename
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            safe_species = species_name.replace(' ', '_').replace('.', '')
+            safe_species = species_name.replace(' ', '_').replace('.', '').replace('/', '_').replace('\\', '_')
             filename = f"{safe_species}_sql_database_report_{timestamp}.txt"
             report_path = os.path.join(self.output_dir, filename)
             
