@@ -98,6 +98,20 @@ if not _PYPDF_AVAILABLE and not _FITZ_AVAILABLE:
     )
 
 
+def _text_layer_pages(pdf_bytes: bytes) -> List[str]:
+    """Raw text per page from the PDF's own text layer.
+
+    pymupdf preferred over pypdf (better unicode/ligature handling); pypdf only
+    when pymupdf is missing, so either library alone is enough (#35).
+    Table detection intentionally not used: find_tables() misdetects figures as
+    tables, injecting pipe-table noise that pollutes retrieval.
+    """
+    if _FITZ_AVAILABLE:
+        with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:  # closed even on error (#36)
+            return [page.get_text("text") for page in doc]
+    return [page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf_bytes)).pages]
+
+
 @component
 class PDFToMarkdownConverter:
     """
@@ -142,11 +156,18 @@ class PDFToMarkdownConverter:
         if self.progress_callback:
             self.progress_callback("Converting PDF")
         try:
-            # Create PDF reader from bytes
-            pdf_file = io.BytesIO(pdf_bytes)
-            pdf_reader = PdfReader(pdf_file)
+            ocr_pages = None
+            if _converter_mode() == "ocr":
+                try:
+                    ocr_pages = _ocr_pages(pdf_bytes)
+                except Exception as e:
+                    print(f"[PDFConverter] OCR failed, using the text layer instead: {e}")
+            if ocr_pages is not None:
+                pages = ocr_pages
+            else:
+                pages = [self._clean_text(text) for text in _text_layer_pages(pdf_bytes)]
 
-            page_count = len(pdf_reader.pages)
+            page_count = len(pages)
 
             if page_count == 0:
                 return {
@@ -167,37 +188,9 @@ class PDFToMarkdownConverter:
                     markdown_parts.append(f"**Source:** {source_metadata['url']}\n")
                 markdown_parts.append("\n---\n\n")
 
-            ocr_pages = None
-            if _converter_mode() == "ocr":
-                try:
-                    ocr_pages = _ocr_pages(pdf_bytes)
-                except Exception as e:
-                    print(f"[PDFConverter] OCR failed, using the text layer instead: {e}")
-
-            if ocr_pages is not None:
-                for page_num, page_md in enumerate(ocr_pages, start=1):
-                    if page_md:
-                        markdown_parts.append(f"## Page {page_num}\n\n{page_md}\n\n")
-            # Extract text from each page.
-            # pymupdf preferred over pypdf — better unicode/ligature handling.
-            # Table detection intentionally removed: find_tables() misdetects
-            # figures as tables, injecting garbage pipe-table markdown that
-            # pollutes retrieval with study-specific noise unusable for IAS management.
-            elif _FITZ_AVAILABLE:
-                fitz_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                for page_num in range(len(fitz_doc)):
-                    page_text = fitz_doc[page_num].get_text("text")
-                    if page_text.strip():
-                        markdown_parts.append(f"## Page {page_num + 1}\n\n")
-                        markdown_parts.append(f"{self._clean_text(page_text)}\n\n")
-                fitz_doc.close()
-            else:
-                for page_num, page in enumerate(pdf_reader.pages, start=1):
-                    page_text = page.extract_text()
-                    if page_text.strip():
-                        markdown_parts.append(f"## Page {page_num}\n\n")
-                        cleaned_text = self._clean_text(page_text)
-                        markdown_parts.append(f"{cleaned_text}\n\n")
+            for page_num, page_text in enumerate(pages, start=1):
+                if page_text.strip():
+                    markdown_parts.append(f"## Page {page_num}\n\n{page_text}\n\n")
 
             # Combine all parts
             markdown_text = "".join(markdown_parts)
