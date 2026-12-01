@@ -13,21 +13,25 @@ paragraph and returns the verbatim text + code-derived PDF page number.
 All source quotes and page numbers are therefore entirely code-derived.
 """
 
+import hashlib
 import json
 import math
 import re
 from dataclasses import dataclass
 from typing import Optional
 
+from core.utils.bounded_cache import BoundedCache
+
 # ---------------------------------------------------------------------------
 # Mistral embed API — paragraph-level semantic embeddings
 # ---------------------------------------------------------------------------
 
 # Cache paragraph embeddings across ParagraphResolver instances.
-# Key: tuple of paragraph texts (immutable). Value: numpy float32 array.
+# Key: sha256 of the paragraph texts. Value: numpy float32 array (N, 1024).
 # Prevents re-embedding the same document when a second resolver is created
 # from the same markdown (e.g., extraction resolver + verification resolver).
-_PARAGRAPH_EMBED_CACHE: dict = {}
+# Bounded so a long-lived process doesn't keep every paper's embeddings (#42).
+_PARAGRAPH_EMBED_CACHE = BoundedCache(max_items=32)
 
 _MISTRAL_EMBED_MODEL = "mistral-embed"
 
@@ -435,12 +439,12 @@ class ParagraphResolver:
         if not self._paragraphs:
             return None
         texts = [p.text for p in self._paragraphs]
-        cache_key = tuple(texts)
-        if cache_key in _PARAGRAPH_EMBED_CACHE:
-            return _PARAGRAPH_EMBED_CACHE[cache_key]
-        embeddings = _embed_texts(texts)
-        if embeddings is not None:
-            _PARAGRAPH_EMBED_CACHE[cache_key] = embeddings
+        cache_key = hashlib.sha256("\x00".join(texts).encode("utf-8")).hexdigest()
+        embeddings = _PARAGRAPH_EMBED_CACHE.get(cache_key)
+        if embeddings is None:
+            embeddings = _embed_texts(texts)
+            if embeddings is not None:
+                _PARAGRAPH_EMBED_CACHE.put(cache_key, embeddings)
         return embeddings
 
     # ------------------------------------------------------------------ #

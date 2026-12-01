@@ -24,11 +24,10 @@ import hashlib
 import io
 import os
 import re
-import threading
-from collections import OrderedDict
 from typing import Dict, Any, List, Optional
 from haystack import component
 
+from core.utils.bounded_cache import BoundedCache
 from core.utils.config_loader import get_api_key
 from core.utils.http_client import http_post
 
@@ -44,23 +43,16 @@ def _converter_mode() -> str:
 
 # Each research topic runs its own pipeline and converts the same PDF again; keep
 # recent OCR results so one paper is sent to OCR once, not once per topic.
-_OCR_CACHE: "OrderedDict[str, List[str]]" = OrderedDict()
-_OCR_CACHE_MAX = 32
-_OCR_CACHE_LOCK = threading.Lock()
+_OCR_CACHE = BoundedCache(max_items=32)  # key: sha256 of the PDF bytes
 
 
 def _ocr_pages(pdf_bytes: bytes) -> List[str]:
     """Markdown per page from Mistral OCR, cached per PDF."""
     key = hashlib.sha256(pdf_bytes).hexdigest()
-    with _OCR_CACHE_LOCK:
-        if key in _OCR_CACHE:
-            _OCR_CACHE.move_to_end(key)
-            return _OCR_CACHE[key]
-    pages = _request_ocr(pdf_bytes)
-    with _OCR_CACHE_LOCK:
-        _OCR_CACHE[key] = pages
-        while len(_OCR_CACHE) > _OCR_CACHE_MAX:
-            _OCR_CACHE.popitem(last=False)
+    pages = _OCR_CACHE.get(key)
+    if pages is None:
+        pages = _request_ocr(pdf_bytes)
+        _OCR_CACHE.put(key, pages)
     return pages
 
 
