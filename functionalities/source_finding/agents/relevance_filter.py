@@ -140,7 +140,9 @@ def score_relevance(
         scores = list(pool.map(score, jobs))
 
     for (result, _, _), scored in zip(jobs, scores):
-        if scored is None or not scored.get("relevant", True):
+        # A failed check (None) leaves the paper unflagged: low-relevance papers
+        # are hidden in the source list, and an API hiccup must not hide good ones.
+        if scored is not None and not scored.get("relevant", True):
             result["is_low_confidence"] = True
         if scored and "management_applicable" in scored:
             result["management_applicable"] = scored["management_applicable"]
@@ -195,7 +197,7 @@ def _score_single(
 
     Returns a dict with at minimum {"relevant": bool}. For management-core
     topics also includes {"management_applicable": bool}.
-    Returns None on failure — callers treat None as low-confidence.
+    Returns None on failure; the paper is then left unscored (shown).
     """
     template = _PROMPT_TEMPLATE_MANAGEMENT if is_management_core else _PROMPT_TEMPLATE
     prompt = template.format(
