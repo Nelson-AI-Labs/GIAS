@@ -238,15 +238,6 @@ class JSONCategorizationService:
                     # Append this source's data
                     categorized_data["categorized_fields"][category][field_name].append(field_entry)
 
-                # Post-processing: Aggregate taxonomy fields
-                temp_categorized = {category: {} for category in categorized_data["categorized_fields"].keys()}
-                for category, fields in categorized_data["categorized_fields"].items():
-                    for field_name, field_list in fields.items():
-                        if field_list and field_list[-1]['source'] == source:
-                            temp_categorized[category][field_name] = field_list[-1]
-
-                self._aggregate_taxonomy_fields(temp_categorized, source)
-
                 categorized_data["sources"].append(source)
                 print("done")
 
