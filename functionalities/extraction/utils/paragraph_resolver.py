@@ -650,8 +650,12 @@ class ParagraphResolver:
     # Haystack Tool factory                                                #
     # ------------------------------------------------------------------ #
 
-    def make_haystack_tool(self):
-        """Return a Haystack Tool wrapping find_passage, bound to this resolver."""
+    def make_haystack_tool(self, require_value: bool = False):
+        """Return a Haystack Tool wrapping find_passage, bound to this resolver.
+
+        require_value: context extraction (paper summary) needs the model's short
+        answer in `value`; topic extraction leaves it out and uses the passage (#96).
+        """
         from haystack.tools import Tool
 
         return Tool(
@@ -698,7 +702,7 @@ class ParagraphResolver:
                         ),
                     },
                 },
-                "required": ["query", "field_name", "reasoning"],
+                "required": ["query", "field_name", "reasoning"] + (["value"] if require_value else []),
             },
             function=self.find_passage,
         )

@@ -163,7 +163,9 @@ class DataExtractionAgent:
         try:
             # Build paragraph index for this document (used by find_passage tool)
             resolver = ParagraphResolver(markdown_text, bm25_alpha=self._bm25_alpha)
-            find_passage_tool = resolver.make_haystack_tool()
+            # Paper summary fields need the model's own short value (#96).
+            is_context = ContextPromptRegistry.is_context_key(research_topic)
+            find_passage_tool = resolver.make_haystack_tool(require_value=is_context)
 
             # Build the extraction prompt
             prompt = self._build_prompt(
@@ -361,12 +363,16 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
 
         # Build complete prompt — no JSON response block needed; the LLM responds
         # via find_passage tool calls rather than a freeform JSON reply.
+        # Topic prompts: tool calls only (#88). Context prompts ask for a written
+        # `value` per field; this line made the model drop it (#96).
+        reply_rule = "" if ContextPromptRegistry.is_context_key(research_topic) else (
+            "Reply only with find_passage tool calls, one per fact. "
+            "Do not write the calls, JSON or passage text in your reply.\n")
         prompt = f"""You are extracting information about **{species_name}** for the research topic: **{research_topic}**.
 {synonym_block}
 **Search Terms Used to Find This Source:** {search_terms_str}
 
-Reply only with find_passage tool calls, one per fact. Do not write the calls, JSON or passage text in your reply.
-
+{reply_rule}
 ---
 
 {prompt_template}
