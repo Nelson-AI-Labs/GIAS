@@ -975,7 +975,6 @@ __all__ = [
     # Manual classification helpers
     'get_unknown_fields',
     'count_unknown_fields',
-    'move_field_to_category',
     'save_categorized_data_by_id',
 ]
 
@@ -1075,59 +1074,6 @@ def count_unknown_fields(categorized_data: Optional[Dict[str, Any]]) -> int:
     return len([k for k, v in unknown_category.items() if isinstance(v, list) and v])
 
 
-def move_field_to_category(
-    categorized_data: Dict[str, Any],
-    field_name: str,
-    target_category: str
-) -> Dict[str, Any]:
-    """
-    Move a field from 'unknown' category to a specific target category.
-    Preserves source attribution and all metadata.
-
-    Args:
-        categorized_data: Full categorized JSON structure
-        field_name: Name of field in unknown category to move
-        target_category: Target category name (e.g., 'morphological_traits')
-
-    Returns:
-        Updated categorized_data structure
-
-    Raises:
-        ValueError: If field doesn't exist in unknown or target category is invalid
-
-    Example:
-        >>> data = load_categorized_data("Procambarus clarkii")
-        >>> data = move_field_to_category(data, 'authority', 'taxonomic_identity')
-        >>> 'authority' in get_category(data, 'unknown')
-        False
-        >>> 'authority' in get_category(data, 'taxonomic_identity')
-        True
-    """
-    # Validate target category exists
-    categorized_fields = categorized_data.get('categorized_fields', {})
-    if target_category not in categorized_fields:
-        raise ValueError(f"Invalid target category: {target_category}")
-
-    # Get unknown category
-    unknown_category = categorized_fields.get('unknown', {})
-    if field_name not in unknown_category:
-        raise ValueError(f"Field '{field_name}' not found in unknown category")
-
-    # Get the field data
-    field_data = unknown_category[field_name]
-
-    # Move to target category
-    if target_category not in categorized_fields:
-        categorized_fields[target_category] = {}
-
-    categorized_fields[target_category][field_name] = field_data
-
-    # Remove from unknown
-    del unknown_category[field_name]
-
-    return categorized_data
-
-
 def save_categorized_data_by_id(
     universal_id: str,
     categorized_data: Dict[str, Any],
@@ -1149,7 +1095,6 @@ def save_categorized_data_by_id(
 
     Example:
         >>> data = load_categorized_data_by_id("2227300_procambarus_clarkii")
-        >>> data = move_field_to_category(data, 'authority', 'taxonomic_identity')
         >>> save_categorized_data_by_id("2227300_procambarus_clarkii", data)
         True
     """
