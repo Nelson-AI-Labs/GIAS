@@ -987,6 +987,7 @@ def save_categorized_data_by_id(
 
         # Save each category to its own file (only non-empty ones)
         # Supports custom topics via fallback filename derivation
+        written = {MANIFEST_FILENAME}
         for category_name in available_categories:
             category_file = CATEGORY_FILENAMES.get(category_name, f"{category_name}.json")
             category_path = species_folder / category_file
@@ -995,6 +996,15 @@ def save_categorized_data_by_id(
                 'fields': categorized_fields[category_name]
             }
             write_json_atomic(category_path, category_content)
+            written.add(category_file)
+
+        # Delete category files left by an earlier save whose category is now empty:
+        # load_category_file and the manifest fallback scan read files directly,
+        # so a stale file would resurface old data. The folder holds only the
+        # manifest and category files (atomic-write temps end in .tmp, not .json).
+        for stale in species_folder.glob("*.json"):
+            if stale.name not in written:
+                stale.unlink()
 
         return True
 
