@@ -117,7 +117,7 @@ def _embed_texts(texts: list) -> "Optional[object]":
 # ---------------------------------------------------------------------------
 
 # Boilerplate back-section headers to strip before extraction.
-# Covers 7 section families, case-insensitive, optional #/## prefix, optional
+# Covers 8 section families, case-insensitive, optional #/## prefix, optional
 # trailing colon.  The bare `contributions?` arm is intentionally absent —
 # "Contribution:" / "## Contribution" is a legitimate CS/ML content heading;
 # `author\s+contributions?` already covers the boilerplate form.
@@ -125,7 +125,8 @@ _RE_NOISE_HEADER = re.compile(
     r'^#{0,4}\s*(?:'
     r'references?|bibliography|works\s+cited|literature\s+cited'
     r'|acknowledgements?|acknowledgments?'
-    r'|funding(?:\s+(?:statement|information))?|financial\s+support'
+    r'|funding(?:\s+(?:statement|information|declaration))?|financial\s+support'
+    r'|web\s*sites?\s+and\s+online\s+databases'  # BioInvasions Records: web references after References
     r'|author\s+contributions?|authorship'
     r'|competing\s+interests?|conflicts?\s+of\s+interest|declarations?\s+of\s+interest|disclosure'
     r'|ethics\s+(?:statement|approval)|ethical\s+approval'
@@ -182,9 +183,9 @@ def strip_noise_sections(markdown_text: str) -> str:
 
     Two-pass approach:
     1. Split on double newlines — detect noise headers that are standalone
-       segments (the common case when _clean_text promoted them to ### headers).
+       segments (the common case: OCR marks them as markdown headers).
     2. Within each kept segment, scan for inline noise headers that only have
-       single-newline separators (common with pymupdf/pypdf page-level blocks).
+       single-newline separators (e.g. an unheaded "Acknowledgements" line in OCR text).
        Truncate the segment at the first such header.
 
     This is a deterministic pre-processing step — no LLM calls.  Both the LLM
