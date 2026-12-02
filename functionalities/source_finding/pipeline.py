@@ -36,7 +36,7 @@ from functionalities.source_finding.api.openalex_search import openalex_search_j
 from functionalities.source_finding.api.doaj_search import doaj_search_json
 from functionalities.source_finding.api.google_scholar_search import google_scholar_search_json
 from functionalities.source_finding.agents.relevance_filter import score_relevance
-from functionalities.source_finding.paginated_fetch import normalize_doi
+from functionalities.source_finding.paginated_fetch import normalize_doi, apply_filters
 from core.registries.topic_registry import StandardTopicRegistry
 
 # Import session-aware cache manager
@@ -274,34 +274,34 @@ class SearchExecutorComponent:
 
         # -- Deduplicate SS, apply user filters, then score relevance --
         ss_results = _deduplicate(ss_results)
-        ss_results = _apply_filters(ss_results, filters)
+        ss_results = apply_filters(ss_results, filters)
         ss_results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
         ss_results = ss_results[:_FREE_API_CAP]
         ss_results = score_relevance(ss_results, species_name, research_topic)
 
         # -- Deduplicate PMC, apply user filters, then score relevance --
         pmc_results = _deduplicate(pmc_results)
-        pmc_results = _apply_filters(pmc_results, filters)
+        pmc_results = apply_filters(pmc_results, filters)
         pmc_results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
         pmc_results = pmc_results[:_FREE_API_CAP]
         pmc_results = score_relevance(pmc_results, species_name, research_topic)
 
         # -- Deduplicate OpenAlex, apply user filters, then score relevance --
         oa_results = _deduplicate(oa_results)
-        oa_results = _apply_filters(oa_results, filters)
+        oa_results = apply_filters(oa_results, filters)
         oa_results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
         oa_results = oa_results[:_FREE_API_CAP]
         oa_results = score_relevance(oa_results, species_name, research_topic)
 
         # -- Deduplicate DOAJ, apply user filters, then score relevance --
         doaj_results = _deduplicate(doaj_results)
-        doaj_results = _apply_filters(doaj_results, filters)
+        doaj_results = apply_filters(doaj_results, filters)
         doaj_results = doaj_results[:_FREE_API_CAP]
         doaj_results = score_relevance(doaj_results, species_name, research_topic)
 
         # -- Deduplicate Google Scholar, apply user filters, then score relevance --
         gs_results = _deduplicate(gs_results)
-        gs_results = _apply_filters(gs_results, filters)
+        gs_results = apply_filters(gs_results, filters)
         gs_results = gs_results[:_CREDIT_API_CAP]
         gs_results = score_relevance(gs_results, species_name, research_topic)
 
@@ -450,35 +450,6 @@ class SearchExecutorComponent:
             logger.warning("Caching failed: %s", e)
 
         return api_cache_paths
-
-
-# ============================================================================
-# FILTER HELPERS
-# ============================================================================
-
-def _apply_filters(results: List[Dict[str, Any]], filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """
-    Post-fetch filter: discard results that don't meet user-specified criteria.
-
-    Rules:
-    - min_citations: papers with citation_count < threshold are dropped.
-      Papers with no citation data (None) always pass — never penalise new work.
-    - open_access_only: papers without a free PDF (has_pdf=False) are dropped.
-      Intended for academic APIs only; Tavily results bypass this entirely.
-    """
-    min_cit = filters.get("min_citations", 0)
-    open_only = filters.get("open_access_only", False)
-
-    out = []
-    for r in results:
-        if min_cit > 0:
-            cit = r.get("citation_count")
-            if cit is not None and cit < min_cit:
-                continue
-        if open_only and not r.get("has_pdf", False):
-            continue
-        out.append(r)
-    return out
 
 
 # ============================================================================

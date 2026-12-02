@@ -262,13 +262,13 @@ def fetch_next_batch(
                 logger.warning("DOAJ paginated fetch failed for '%s': %s", search_term, e)
                 doaj_cursors["exhausted"] = True
 
-        # -- Apply relevance filter to all batches before adding to accumulator --
+        # -- Apply user filters and relevance filter to all batches before adding --
         # This mirrors pipeline.py and ensures "Find more" results are filtered
         # consistently with the initial pipeline run.
-        ss_batch = score_relevance(ss_batch, species_name, topic)
-        pmc_batch = score_relevance(pmc_batch, species_name, topic)
-        oa_batch = score_relevance(oa_batch, species_name, topic)
-        doaj_batch = score_relevance(doaj_batch, species_name, topic)
+        ss_batch = score_relevance(apply_filters(ss_batch, filters), species_name, topic)
+        pmc_batch = score_relevance(apply_filters(pmc_batch, filters), species_name, topic)
+        oa_batch = score_relevance(apply_filters(oa_batch, filters), species_name, topic)
+        doaj_batch = score_relevance(apply_filters(doaj_batch, filters), species_name, topic)
 
         for r in ss_batch + pmc_batch + oa_batch + doaj_batch:
             _maybe_add(r, existing, new_sources)
@@ -288,6 +288,31 @@ def fetch_next_batch(
 # ============================================================================
 
 _DOI_PREFIXES = ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:")
+
+
+def apply_filters(results: List[Dict[str, Any]], filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """
+    Post-fetch filter: discard results that don't meet user-specified criteria.
+
+    Rules:
+    - min_citations: papers with citation_count < threshold are dropped.
+      Papers with no citation data (None) always pass — never penalise new work.
+    - open_access_only: papers without a free PDF (has_pdf=False) are dropped.
+      Intended for academic APIs only; Tavily results bypass this entirely.
+    """
+    min_cit = filters.get("min_citations", 0)
+    open_only = filters.get("open_access_only", False)
+
+    out = []
+    for r in results:
+        if min_cit > 0:
+            cit = r.get("citation_count")
+            if cit is not None and cit < min_cit:
+                continue
+        if open_only and not r.get("has_pdf", False):
+            continue
+        out.append(r)
+    return out
 
 
 def normalize_doi(doi: Optional[str]) -> Optional[str]:
