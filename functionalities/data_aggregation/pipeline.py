@@ -25,7 +25,6 @@ from functionalities.data_aggregation.api.IUCN import IUCNComponent
 from functionalities.data_aggregation.api.easin import EASINComponent
 from functionalities.data_aggregation.api.aquanis import AquaNISComponent
 from functionalities.data_aggregation.api.cabi_sparql import CABIComponent
-from functionalities.data_aggregation.agents.species_analysis_agent import SpeciesAnalysisAgent
 from functionalities.data_aggregation.orchestration.synonym_coordinator import SynonymCoordinator
 from core.services.categorize_to_json import CategorizationComponent
 from core.services.species_resolver import resolve_species
