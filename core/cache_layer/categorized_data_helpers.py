@@ -457,75 +457,6 @@ def get_all_values_with_sources(field_data: List[Dict[str, Any]]) -> List[Dict[s
 
 
 # ============================================================================
-# PATTERN DETECTION
-# ============================================================================
-
-def detect_value_pattern(field_entry: Dict[str, Any]) -> str:
-    """
-    Detect the pattern type of the value inside a field entry.
-
-    Args:
-        field_entry: Single entry from unwrapped array
-                    (must have 'value' and 'data_type' keys)
-
-    Returns:
-        Pattern type string:
-            - "simple_string"
-            - "simple_number"
-            - "simple_boolean"
-            - "simple_null"
-            - "list_flat" (list of primitives)
-            - "list_objects" (list of dicts)
-            - "dict_flat" (simple dict)
-            - "dict_nested" (dict with nested objects)
-            - "unknown"
-
-    Example:
-        >>> entry = {'value': '(Girard, 1852)', 'data_type': 'string', 'source': 'WRiMS'}
-        >>> detect_value_pattern(entry)
-        'simple_string'
-    """
-    if not isinstance(field_entry, dict) or 'value' not in field_entry:
-        return "unknown"
-
-    value = field_entry['value']
-    data_type = field_entry.get('data_type', '')
-
-    # Handle null
-    if value is None:
-        return "simple_null"
-
-    # Handle simple types
-    if isinstance(value, str):
-        return "simple_string"
-    if isinstance(value, (int, float)):
-        return "simple_number"
-    if isinstance(value, bool):
-        return "simple_boolean"
-
-    # Handle lists
-    if isinstance(value, list):
-        if len(value) == 0:
-            return "list_flat"
-        # Check first element
-        if isinstance(value[0], dict):
-            return "list_objects"
-        else:
-            return "list_flat"
-
-    # Handle dicts
-    if isinstance(value, dict):
-        # Check if any value is a dict or list (nested)
-        has_nested = any(isinstance(v, (dict, list)) for v in value.values())
-        if has_nested:
-            return "dict_nested"
-        else:
-            return "dict_flat"
-
-    return "unknown"
-
-
-# ============================================================================
 # GENERIC EXTRACTION FUNCTIONS
 # ============================================================================
 
@@ -964,8 +895,6 @@ __all__ = [
     # Array wrapper handlers
     'unwrap_field',
     'get_all_values_with_sources',
-    # Pattern detection
-    'detect_value_pattern',
     # Generic extractors
     'extract_simple_values',
     'extract_list_values',
