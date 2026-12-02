@@ -574,7 +574,7 @@ class ReportDataBuilder:
     def _vernacular_table(self, entries: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         """Vernacular/common names → one table grouped by language, each row a
         language name + the comma-joined names (the UI's grouped display)."""
-        from frontend.utils.flags import normalize_language_name
+        from core.utils.flags import normalize_language_name
 
         groups: Dict[str, Dict[str, Any]] = {}
         order: List[str] = []
@@ -608,7 +608,7 @@ class ReportDataBuilder:
     def _countries_table(self, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Distribution countries → a table. Prefers normalized_countries
         ({iso2, status}); falls back to present_in_countries (names, no status)."""
-        from frontend.utils.flags import country_code_to_name
+        from core.utils.flags import country_code_to_name
 
         nc = self._best_entry(fields.get('normalized_countries', []))
         if nc and isinstance(nc.get('fact'), list):

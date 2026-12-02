@@ -7,7 +7,7 @@ Deduplication and processing functions for vernacular names.
 """
 
 from typing import Dict, List, Set
-from frontend.utils.flags import get_language_flag
+from core.utils.flags import get_language_flag
 
 
 def deduplicate_names(names: List[str]) -> List[str]:

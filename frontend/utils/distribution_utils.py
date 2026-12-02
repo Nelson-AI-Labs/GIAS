@@ -7,7 +7,7 @@ Parsing functions for distribution and observation data.
 """
 
 from typing import List
-from frontend.utils.flags import get_country_flag
+from core.utils.flags import get_country_flag
 
 
 def parse_country_distribution(distribution_text: str) -> List[tuple[str, str, int]]:

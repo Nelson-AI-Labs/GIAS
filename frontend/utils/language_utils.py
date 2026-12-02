@@ -5,13 +5,13 @@
 Language Utilities for GuardIAS Dashboard
 
 Facade that re-exports the flag/language engine and the text parsers:
-- flags.py: country/language flag generation + language-code resolution
+- core/utils/flags.py: country/language flag generation + language-code resolution
 - vernacular_utils.py: vernacular name processing
 - distribution_utils.py: distribution/observation parsing
 """
 
 # Re-export from flags (single source of truth for flags + language codes)
-from frontend.utils.flags import (
+from core.utils.flags import (
     country_code_to_flag,
     get_country_flag,
     get_language_flag,
