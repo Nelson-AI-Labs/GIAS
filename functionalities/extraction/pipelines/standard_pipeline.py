@@ -150,7 +150,9 @@ def prepare_document(pdf_bytes: bytes, source_metadata: Dict[str, Any],
     preprocessor = MarkdownPreprocessor()
     preprocessor.progress_callback = progress_callback
     prepared = preprocessor.run(markdown_text=converted["markdown_text"], source_metadata=source_metadata)
-    return {"status": "success", "error_message": None, **prepared}
+    # Figures ride along for a document viewer (#98); pipelines only read the text.
+    return {"status": "success", "error_message": None, **prepared,
+            "figures": converted.get("figures", [])}
 
 
 def create_source_extraction_pipeline(

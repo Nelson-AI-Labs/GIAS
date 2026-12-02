@@ -16,7 +16,7 @@ clear error instead of silently producing worse text.
 import base64
 import hashlib
 import re
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from haystack import component
 
 from core.utils.bounded_cache import BoundedCache
@@ -34,31 +34,48 @@ _IMAGE_REF = re.compile(r"!\[[^\]]*\]\([^)]*\)")  # OCR image placeholders: ![im
 _OCR_CACHE = BoundedCache(max_items=32)  # key: sha256 of the PDF bytes
 
 
-def _ocr_pages(pdf_bytes: bytes) -> List[str]:
-    """Markdown per page from Mistral OCR, cached per PDF."""
+def _ocr_pages(pdf_bytes: bytes) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Markdown per page and the figures from Mistral OCR, cached per PDF."""
     key = hashlib.sha256(pdf_bytes).hexdigest()
-    pages = _OCR_CACHE.get(key)
-    if pages is None:
-        pages = _request_ocr(pdf_bytes)
-        _OCR_CACHE.put(key, pages)
-    return pages
+    result = _OCR_CACHE.get(key)
+    if result is None:
+        result = _request_ocr(pdf_bytes)
+        _OCR_CACHE.put(key, result)
+    return result
 
 
-def _request_ocr(pdf_bytes: bytes) -> List[str]:
-    """Markdown per page from Mistral OCR, in page order (API pages are 0-based)."""
+def _request_ocr(pdf_bytes: bytes) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Markdown per page from Mistral OCR, in page order (API pages are 0-based),
+    plus the figures it cropped out of the pages.
+
+    Image placeholders are removed from the text, so the text the pipelines see
+    is the same with or without figures; the figures are kept separately for a
+    document viewer (#98). Each: {page (1-based), id, bbox [x0, y0, x1, y1] in
+    page pixels, image_base64 (data URI)}.
+    """
     body = {
         "model": _OCR_MODEL,
         "document": {
             "type": "document_url",
             "document_url": "data:application/pdf;base64," + base64.b64encode(pdf_bytes).decode(),
         },
-        "include_image_base64": False,
+        "include_image_base64": True,
     }
     response = http_post(_OCR_URL, json=body, timeout=_OCR_TIMEOUT_S,
                          headers={"Authorization": f"Bearer {get_api_key('MISTRAL_API_KEY')}"})
     response.raise_for_status()
     pages = sorted(response.json().get("pages", []), key=lambda p: p.get("index", 0))
-    return [_IMAGE_REF.sub("", p.get("markdown", "")).strip() for p in pages]
+    texts = [_IMAGE_REF.sub("", p.get("markdown", "")).strip() for p in pages]
+    figures = [
+        {"page": page_num, "id": img.get("id"),
+         "bbox": [img.get("top_left_x"), img.get("top_left_y"),
+                  img.get("bottom_right_x"), img.get("bottom_right_y")],
+         "image_base64": img["image_base64"]}
+        for page_num, p in enumerate(pages, start=1)
+        for img in p.get("images") or []
+        if img.get("image_base64")
+    ]
+    return texts, figures
 
 
 @component
@@ -80,7 +97,8 @@ class PDFToMarkdownConverter:
         extraction_status=str,
         error_message=Optional[str],
         page_count=int,
-        character_count=int
+        character_count=int,
+        figures=List[Dict[str, Any]]
     )
     def run(
         self,
@@ -106,7 +124,7 @@ class PDFToMarkdownConverter:
             self.progress_callback("Converting PDF")
         try:
             try:
-                pages = _ocr_pages(pdf_bytes)
+                pages, figures = _ocr_pages(pdf_bytes)
             except Exception as e:
                 print(f"[PDFConverter] OCR failed: {e}")
                 return {
@@ -114,7 +132,8 @@ class PDFToMarkdownConverter:
                     "extraction_status": "failed",
                     "error_message": f"Text recognition (OCR) is unavailable, please try again later ({e})",
                     "page_count": 0,
-                    "character_count": 0
+                    "character_count": 0,
+                    "figures": []
                 }
 
             page_count = len(pages)
@@ -125,7 +144,8 @@ class PDFToMarkdownConverter:
                     "extraction_status": "failed",
                     "error_message": "PDF contains no pages",
                     "page_count": 0,
-                    "character_count": 0
+                    "character_count": 0,
+                    "figures": []
                 }
 
             # Build markdown document
@@ -153,7 +173,8 @@ class PDFToMarkdownConverter:
                     "extraction_status": "failed",
                     "error_message": "OCR found almost no text in this PDF - it may be empty or corrupted",
                     "page_count": page_count,
-                    "character_count": character_count
+                    "character_count": character_count,
+                    "figures": []
                 }
 
             return {
@@ -161,7 +182,8 @@ class PDFToMarkdownConverter:
                 "extraction_status": "success",
                 "error_message": None,
                 "page_count": page_count,
-                "character_count": character_count
+                "character_count": character_count,
+                "figures": figures
             }
 
         except Exception as e:
@@ -170,5 +192,6 @@ class PDFToMarkdownConverter:
                 "extraction_status": "failed",
                 "error_message": f"PDF extraction error: {str(e)}",
                 "page_count": 0,
-                "character_count": 0
+                "character_count": 0,
+                "figures": []
             }
