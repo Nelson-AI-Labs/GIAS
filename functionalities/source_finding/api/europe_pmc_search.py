@@ -23,6 +23,11 @@ def _clean_title(raw: str) -> str:
 
 _API_ENDPOINT = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 
+# Europe PMC's own PDF render links refuse automated clients (#81). NIH's PMC open-data
+# bucket serves the same open-access PDFs for programmatic use, keyed by PMCID.
+# Version 1 always exists; a later corrected version is not looked up.
+_PMC_OPEN_DATA_PDF = "https://pmc-oa-opendata.s3.amazonaws.com/{pmcid}.1/{pmcid}.1.pdf"
+
 # ============================================================================
 # CORE FUNCTION
 # ============================================================================
@@ -286,7 +291,10 @@ def _resolve_url(
             html_url = link
 
     if pdf_url:
-        return pdf_url, True, pdf_url
+        # url keeps the Europe PMC link (opens fine in a browser); only the fetch target changes.
+        pmcid = article.get("pmcid")
+        fetch_url = _PMC_OPEN_DATA_PDF.format(pmcid=pmcid) if pmcid and "europepmc.org" in pdf_url else pdf_url
+        return pdf_url, True, fetch_url
     if html_url:
         return html_url, False, None
     if doi:
