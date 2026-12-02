@@ -30,7 +30,6 @@ from core.cache_layer.categorized_data_helpers import (
 )
 from frontend.components import step_icon_svg
 from frontend.ui_components.field_renderers import humanize_field_name as _ht
-from frontend.utils.icons import glyph_svg
 
 # Mark current view for spine state
 st.session_state["_gias_view"] = "report"
@@ -46,7 +45,6 @@ if not st.session_state.get("selected_species"):
 species = st.session_state.get("selected_species", "")
 universal_id = st.session_state.get("universal_id")
 loaded_categories = st.session_state.get("loaded_categories", [])
-eu_concern = st.session_state.get("_eu_concern", False)
 
 if not loaded_categories:
     st.warning(
@@ -74,7 +72,7 @@ st.html(
     f"background:url(\"{_dash_uri}\") no-repeat center/contain;}}"
     f"</style>"
 )
-col_back, col_text, col_badge = st.columns([0.4, 6, 2], vertical_alignment="center")
+col_back, col_text = st.columns([0.4, 8], vertical_alignment="center")
 
 with col_back:
     if st.button("", key="rpt_back_btn", help="Back to Knowledge base"):
@@ -87,12 +85,6 @@ with col_text:
         "<b>Knowledge base</b>."
         "</p>"
     )
-
-with col_badge:
-    if eu_concern:
-        st.html(
-            f"<span class='badge-eu'>{glyph_svg('star', stroke='white', size=13)} EU IAS Union Concern</span>"
-        )
 
 # ── KB-updated banner (only when studies were merged this session) ─────────────
 

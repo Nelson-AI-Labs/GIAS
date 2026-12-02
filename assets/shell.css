@@ -137,12 +137,7 @@ section[data-testid="stSidebar"] [data-testid="stPageLink"] a[aria-current="page
   overflow:visible; white-space:nowrap;
 }
 
-/* ============ EU CONCERN BADGE ============ */
-.badge-eu{
-  display:inline-flex; align-items:center; gap:7px;
-  background:var(--coral); color:#fff;
-  font-size:12px; font-weight:700; padding:6px 11px; border-radius:20px;
-}
+/* ============ BADGES ============ */
 .badge-native{
   display:inline-flex; align-items:center; gap:7px;
   background:var(--kelp); color:#fff;
