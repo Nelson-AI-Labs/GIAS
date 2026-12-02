@@ -111,16 +111,6 @@ class CacheManager:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def clear_session_cache(self):
-        """Clear all cache for current session."""
-        import shutil
-        if self.cache_base.exists():
-            try:
-                shutil.rmtree(self.cache_base)
-                print(f"✓ Cleared cache for session: {self.session_id}")
-            except Exception as e:
-                print(f"✗ Error clearing cache: {e}")
-
 
 # Global singleton instance
 _cache_manager = None
