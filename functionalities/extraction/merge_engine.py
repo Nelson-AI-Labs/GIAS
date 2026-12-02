@@ -17,6 +17,7 @@ saves the data and re-runs geo-normalization. It:
 """
 
 import json
+import re
 from typing import Dict, List, Any, Tuple
 
 # Import topic registry for normalization
@@ -86,7 +87,10 @@ def map_research_topic_to_category(research_topic: str, topic_type: str = "stand
     """
     # Handle custom topics - directly normalize to snake_case
     if topic_type == "custom":
-        return research_topic.lower().replace(' ', '_').replace('&', '').replace('__', '_')
+        key = research_topic.lower().replace(' ', '_').replace('&', '')
+        # Collapse every underscore run and trim the ends: a fixed .replace('__', '_')
+        # left '___' and leading/trailing '_' behind, splitting one topic into two keys.
+        return re.sub(r'_+', '_', key).strip('_')
 
     # Handle standard topics - use registry
     normalized = StandardTopicRegistry.normalize_topic_name(research_topic)
