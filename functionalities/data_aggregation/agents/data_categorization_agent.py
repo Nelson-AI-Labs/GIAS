@@ -152,25 +152,21 @@ class DataCategorizationAgent:
                         })
 
                 # Collect unmapped items for AI fallback
-                # Use semantic name as key (discriminator value is unique)
                 for item, disc_value in split_result['unmapped']:
-                    semantic_key = self._get_semantic_field_name(disc_value)
-                    ai_fallback_fields[semantic_key] = {
+                    self._add_typed_fallback(ai_fallback_fields, disc_value, field_name, {
                         'item': item,
                         'discriminator_value': disc_value,
                         'original_field': field_name
-                    }
+                    })
 
                 # Collect multi-category items for AI decision
-                # Use semantic name as key (discriminator value is unique)
                 for item, categories, disc_value in split_result['multi_category']:
-                    semantic_key = self._get_semantic_field_name(disc_value)
-                    ai_fallback_fields[semantic_key] = {
+                    self._add_typed_fallback(ai_fallback_fields, disc_value, field_name, {
                         'item': item,
                         'possible_categories': categories,
                         'discriminator_value': disc_value,
                         'original_field': field_name
-                    }
+                    })
 
             # Step 2: Check direct_mappings
             elif field_path in db_config.get('direct_mappings', {}):
@@ -345,9 +341,11 @@ Do not include any other text, markdown formatting, or explanations outside the 
                     original_field = None
 
                     if isinstance(field_value, dict) and 'discriminator_value' in field_value:
-                        # Extract metadata and actual item value
+                        # Extract metadata and actual item value; the fallback key may
+                        # carry a _2/_3 suffix, the payload holds the clean name
                         discriminator_value = field_value['discriminator_value']
                         original_field = field_value.get('original_field', field_name)
+                        field_name = field_value.get('field_name', field_name)
                         field_value = field_value.get('item', field_value)
 
                     result = {
@@ -394,6 +392,7 @@ Do not include any other text, markdown formatting, or explanations outside the 
                 # Extract metadata and actual item value
                 discriminator_value = field_value['discriminator_value']
                 original_field = field_value.get('original_field', field_name)
+                field_name = field_value.get('field_name', field_name)
                 field_value = field_value.get('item', field_value)
 
             result = {
@@ -436,6 +435,24 @@ Do not include any other text, markdown formatting, or explanations outside the 
             return 'dict'
         else:
             return 'string'
+
+    def _add_typed_fallback(self, fallback: Dict[str, Any], disc_value: Any,
+                            array_field: str, payload: Dict[str, Any]) -> None:
+        """
+        Add a typed-array item to the AI fallback under a unique key.
+
+        Many items can share one discriminator value (e.g. several GBIF descriptions
+        of the same type), so keying by the semantic name alone kept only the last.
+        Extra items get _2, _3, ...; the clean name travels in the payload so the
+        saved field_name stays semantic. Items without a discriminator fall back to
+        the array's own field name.
+        """
+        semantic_name = self._get_semantic_field_name(disc_value) if disc_value else array_field
+        key, n = semantic_name, 1
+        while key in fallback:
+            n += 1
+            key = f"{semantic_name}_{n}"
+        fallback[key] = {**payload, 'field_name': semantic_name}
 
     def _get_semantic_field_name(self, discriminator_value: str) -> str:
         """
