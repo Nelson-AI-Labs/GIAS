@@ -6,19 +6,14 @@ Semantic Scholar Search API Module
 Primary academic source finder with citation-based quality signals across all disciplines.
 """
 
-import html
 import re
 import requests
 from typing import Dict, Any, Optional
-from urllib.parse import urlparse
 
-
-def _clean_title(raw: str) -> str:
-    """Strip HTML tags and decode entities from API-returned titles."""
-    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
 
 from core.utils.config_loader import get_secret
 from core.utils.http_client import http_get
+from functionalities.source_finding.api._common import clean_title, extract_domain
 
 # ============================================================================
 # API CONFIGURATION
@@ -159,7 +154,7 @@ def semantic_scholar_search_json(
         else:
             continue
 
-        domain = _extract_domain(url)
+        domain = extract_domain(url)
 
         citation_count: Optional[int] = paper.get("citationCount")
 
@@ -179,7 +174,7 @@ def semantic_scholar_search_json(
         content_category = "academic"
 
         results.append({
-            "title": _clean_title(paper.get("title") or ""),
+            "title": clean_title(paper.get("title") or ""),
             "url": url,
             "domain": domain,
             "source_api": "semantic_scholar",
@@ -264,14 +259,6 @@ def _build_ss_query(raw_query: str) -> str:
         parts.append(keywords[0])    # single keyword, no grouping needed
 
     return " ".join(parts)
-
-
-def _extract_domain(url: str) -> str:
-    try:
-        netloc = urlparse(url).netloc
-        return netloc.replace("www.", "") if netloc else ""
-    except Exception:
-        return ""
 
 
 if __name__ == "__main__":

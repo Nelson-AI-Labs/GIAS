@@ -33,7 +33,8 @@ from functionalities.source_finding.api.tavily_search import (
     _DOMAIN_TO_INSTITUTION,
     _EXCLUDE_FROM_TAVILY,
 )
-from functionalities.source_finding.api.semantic_scholar_search import semantic_scholar_search_json, _extract_domain
+from functionalities.source_finding.api.semantic_scholar_search import semantic_scholar_search_json
+from functionalities.source_finding.api._common import extract_domain
 from functionalities.source_finding.api.europe_pmc_search import europe_pmc_search_json
 from functionalities.source_finding.api.openalex_search import openalex_search_json
 from functionalities.source_finding.api.doaj_search import doaj_search_json
@@ -365,7 +366,7 @@ class SearchExecutorComponent:
         species_name: str,
     ) -> Dict[str, Any]:
         """Convert a raw Tavily result into the standardised schema."""
-        domain = _extract_domain(r.get("url", ""))
+        domain = extract_domain(r.get("url", ""))
         return {
             "title": r.get("title") or "",
             "url": r.get("url") or "",

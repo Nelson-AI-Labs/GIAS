@@ -10,16 +10,11 @@ Supports optional year range and open-access filtering via query parameters.
 """
 
 from core.utils.http_client import http_get
-import html
+from functionalities.source_finding.api._common import clean_title, extract_domain
 import re
 import requests
 from typing import Dict, Any, Optional
-from urllib.parse import urlparse
 
-
-def _clean_title(raw: str) -> str:
-    """Strip HTML tags and decode entities from API-returned titles."""
-    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
 
 _API_ENDPOINT = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 
@@ -116,7 +111,7 @@ def europe_pmc_search_json(
         if not url:
             continue  # no URL at all — skip (very rare)
 
-        domain = _extract_domain(url)
+        domain = extract_domain(url)
 
         citation_count: Optional[int] = article.get("citedByCount")
 
@@ -138,7 +133,7 @@ def europe_pmc_search_json(
         content_category = "academic"
 
         results.append({
-            "title": _clean_title(article.get("title") or ""),
+            "title": clean_title(article.get("title") or ""),
             "url": url,
             "domain": domain,
             "source_api": "europe_pmc",
@@ -305,14 +300,6 @@ def _resolve_url(
         return f"https://europepmc.org/article/MED/{pmid}", False, None
 
     return None, False, None
-
-
-def _extract_domain(url: str) -> str:
-    try:
-        netloc = urlparse(url).netloc
-        return netloc.replace("www.", "") if netloc else ""
-    except Exception:
-        return ""
 
 
 def _parse_year(value: Any) -> Optional[int]:

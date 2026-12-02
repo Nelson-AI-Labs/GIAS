@@ -9,11 +9,9 @@ before the relevance filter runs.
 """
 
 from core.utils.http_client import http_get
-import html
-import re
+from functionalities.source_finding.api._common import clean_title, extract_domain
 import requests
 from typing import Dict, Any, Optional, List
-from urllib.parse import urlparse
 
 from core.utils.config_loader import get_secret
 
@@ -154,7 +152,7 @@ def openalex_search_json(
             if not url:
                 continue  # skip works with no usable URL
 
-        domain = _extract_domain(url)
+        domain = extract_domain(url)
 
         # -- Open access / PDF --
         open_access = work.get("open_access") or {}
@@ -167,7 +165,7 @@ def openalex_search_json(
         journal_name: Optional[str] = source.get("display_name") or None
 
         results.append({
-            "title": _clean_title(work.get("title") or ""),
+            "title": clean_title(work.get("title") or ""),
             "url": url,
             "domain": domain,
             "source_api": "openalex",
@@ -234,19 +232,6 @@ def _reconstruct_abstract(inv_index: Optional[Dict[str, List[int]]]) -> str:
                 words[pos] = word
         return " ".join(words)
     except (ValueError, TypeError):
-        return ""
-
-
-def _clean_title(raw: str) -> str:
-    """Strip HTML tags and decode entities from API-returned titles."""
-    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
-
-
-def _extract_domain(url: str) -> str:
-    try:
-        netloc = urlparse(url).netloc
-        return netloc.replace("www.", "") if netloc else ""
-    except Exception:
         return ""
 
 
