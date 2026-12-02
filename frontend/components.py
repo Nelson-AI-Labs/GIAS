@@ -18,6 +18,7 @@ from pathlib import Path
 import base64
 from typing import Optional
 
+from core.cache_layer.categorized_data_helpers import MAP_HELPER_FIELDS
 from frontend.ui_components.field_renderers import render_field
 from frontend.utils.icons import glyph_svg, GLYPH_ICONS, _svg_wrap
 
@@ -463,7 +464,7 @@ def _inspect_topic_dialog(name: str, topic_data: dict) -> None:
         return
 
     for _field, _vals in topic_data.items():
-        if _vals:
+        if _vals and _field not in MAP_HELPER_FIELDS:
             render_field(_field, _vals)
             st.divider()
 

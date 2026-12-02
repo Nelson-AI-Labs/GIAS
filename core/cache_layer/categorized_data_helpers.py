@@ -887,6 +887,12 @@ def get_source_database_url(metadata_category: Dict[str, Any], source_name: str)
 # CONVENIENCE WRAPPERS - Common use cases
 # ============================================================================
 
+# Country lists the geo normalizer derives from free text for the distribution
+# map (source label "AI-normalization"). Map inputs, not facts: not counted or
+# listed as data in the knowledge base (#99).
+MAP_HELPER_FIELDS = frozenset({"normalized_countries", "extracted_distribution"})
+
+
 def count_topic_stats(cat_data: dict) -> tuple:
     """
     Count data points and unique sources for one topic's field map.
@@ -903,10 +909,11 @@ def count_topic_stats(cat_data: dict) -> tuple:
         >>> pts, srcs = count_topic_stats(cat_data)
         >>> # Same numbers the KB dashboard shows for that topic card
     """
-    pts = sum(len(v) for v in cat_data.values() if v)
+    shown = {k: v for k, v in cat_data.items() if k not in MAP_HELPER_FIELDS}
+    pts = sum(len(v) for v in shown.values() if v)
     n_srcs = len({
         e.get("source", "")
-        for vals in cat_data.values()
+        for vals in shown.values()
         for e in (vals if isinstance(vals, list) else [])
         if e and e.get("source")
     })
@@ -972,6 +979,7 @@ __all__ = [
     # Convenience wrappers
     'get_field_values',
     'count_topic_stats',
+    'MAP_HELPER_FIELDS',
     # Persistence
     'save_categorized_data_by_id',
 ]

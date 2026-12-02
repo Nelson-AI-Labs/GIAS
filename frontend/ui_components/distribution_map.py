@@ -66,8 +66,8 @@ COLOR_MAP: Dict[str, str] = {
     "NATIVE":     "#2ecc71",
     "INTRODUCED": "#dc2626",
     "UNCERTAIN":  "#f39c12",
-    # Magenta — distinct from INTRODUCED red and the purple literature outline.
-    "CONFLICT":   "#db2777",
+    # Dark brown — magenta read as introduced red (#99).
+    "CONFLICT":   "#6b3f1d",
 }
 
 LEGEND_LABELS: Dict[str, str] = {
@@ -244,7 +244,7 @@ def _labeled_status_dicts(distribution_data: Dict[str, Any]) -> List[Tuple[str, 
         ("IUCN", extract_from_iucn_countries(distribution_data.get('countries', []))),
         ("GBIF", extract_from_occurrence_sample(distribution_data.get('occurrence_sample', []))),
         ("AquaNIS", extract_from_introduction_records(distribution_data.get('introduction_records', []))),
-        ("AI-normalized", extract_from_normalized_countries(distribution_data.get('normalized_countries', []))),
+        ("Countries read from text (AI)", extract_from_normalized_countries(distribution_data.get('normalized_countries', []))),
         ("AquaNIS", extract_from_source_regions(distribution_data.get('source_regions', []))),
     ]
     dr_labeled, _ = extract_from_distribution_records(distribution_data.get('distribution_records', []))
