@@ -65,7 +65,9 @@ def _load_secrets() -> dict:
         import streamlit as st
         if hasattr(st, 'secrets') and len(st.secrets) > 0:
             return dict(st.secrets)
-    except (ImportError, Exception):
+    except (ImportError, FileNotFoundError):
+        # No Streamlit, or no secrets file (Streamlit raises StreamlitSecretNotFoundError,
+        # a FileNotFoundError subclass). Anything else is a real misconfiguration: let it raise.
         pass
 
     # Tier 2: Load from file (development / CLI / testing)
