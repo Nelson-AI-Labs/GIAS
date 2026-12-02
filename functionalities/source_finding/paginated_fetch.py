@@ -264,13 +264,12 @@ def fetch_next_batch(
 
         # -- Apply user filters and relevance filter to all batches before adding --
         # This mirrors pipeline.py and ensures "Find more" results are filtered
-        # consistently with the initial pipeline run.
-        ss_batch = score_relevance(apply_filters(ss_batch, filters), species_name, topic)
-        pmc_batch = score_relevance(apply_filters(pmc_batch, filters), species_name, topic)
-        oa_batch = score_relevance(apply_filters(oa_batch, filters), species_name, topic)
-        doaj_batch = score_relevance(apply_filters(doaj_batch, filters), species_name, topic)
+        # consistently with the initial pipeline run. One scoring call for all
+        # APIs, so every paper is scored in the same concurrent batch (#54).
+        batch = score_relevance(apply_filters(ss_batch + pmc_batch + oa_batch + doaj_batch, filters),
+                                species_name, topic)
 
-        for r in ss_batch + pmc_batch + oa_batch + doaj_batch:
+        for r in batch:
             _maybe_add(r, existing, new_sources)
 
         attempts += 1
