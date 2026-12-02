@@ -197,17 +197,28 @@ For each topic listed above, determine relevance based ONLY on the TOC.
         """Parse AI response into topic suggestions using shared json_parser utility."""
         try:
             suggestions, _ = recover_json_from_response(response_text)
-            return {
-                topic_key: {
-                    "score": float(data["score"]),
-                    "reasoning": data.get("reasoning", "No reasoning provided"),
-                }
-                for topic_key, data in suggestions.items()
-                if isinstance(data, dict) and "score" in data
-            }
         except Exception as e:
             logger.warning("Failed to parse topic suggestions: %s", e)
             return {}
+        if not isinstance(suggestions, dict):
+            return {}
+
+        # Convert scores per topic: one malformed score skips that topic only,
+        # instead of discarding every suggestion.
+        parsed = {}
+        for topic_key, data in suggestions.items():
+            if not (isinstance(data, dict) and "score" in data):
+                continue
+            try:
+                score = float(data["score"])
+            except (TypeError, ValueError):
+                logger.warning("Skipping topic %s: non-numeric score %r", topic_key, data["score"])
+                continue
+            parsed[topic_key] = {
+                "score": score,
+                "reasoning": data.get("reasoning", "No reasoning provided"),
+            }
+        return parsed
 
 
 def analyze_document_topics(
