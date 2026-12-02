@@ -22,13 +22,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 from functionalities.report_generation.report_formatter import ReportDataBuilder
 from functionalities.report_generation.report_renderer import phylopic
 
 logger = logging.getLogger(__name__)
 
 _PIPELINE_VERSION = "GuardIAS RGP v2.0"
-_INTERNAL_LABELS = {'AI-normalization', 'Unknown', 'Research Source'}
 
 
 # =====================================================================
@@ -121,7 +121,7 @@ def build_report_context(
             "clouds": [external_ids], "tables": [], "notes": [], "evidence": [],
         })
 
-    visible_sources = [s for s in all_sources if s not in _INTERNAL_LABELS]
+    visible_sources = [s for s in all_sources if s not in INTERNAL_SOURCE_LABELS]
     kpis = builder.build_kpis(cleaned_data, len(visible_sources))
 
     # References + the per-source cross-reference handles fact chips link to.

@@ -25,7 +25,7 @@ import re
 from typing import Dict, List, Any, Optional, Tuple
 from datetime import datetime
 
-_INTERNAL_LABELS = {'AI-normalization', 'Unknown', 'Research Source'}
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 
 # Canonical taxonomic ranks, in display order — drives the classification table.
 _RANK_ORDER = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'species']
@@ -224,7 +224,7 @@ class ReportDataBuilder:
             """Visible source keys for the row, joined for the src_chips macro."""
             if not entry:
                 return '—'
-            vis = [s for s in entry.get('sources', []) if s not in _INTERNAL_LABELS]
+            vis = [s for s in entry.get('sources', []) if s not in INTERNAL_SOURCE_LABELS]
             return ' · '.join(dict.fromkeys(vis)) or '—'
 
         rows: List[List[str]] = []
@@ -397,7 +397,7 @@ class ReportDataBuilder:
     def _is_research_only(sources: List[str]) -> bool:
         """True when every source is a research paper (not a known database and
         not an internal label) — such facts are shown in the evidence block."""
-        real = [s for s in sources if s not in _INTERNAL_LABELS]
+        real = [s for s in sources if s not in INTERNAL_SOURCE_LABELS]
         return bool(real) and all(s not in _DB_FULL_NAMES for s in real)
 
     @staticmethod
@@ -423,7 +423,7 @@ class ReportDataBuilder:
         items: List[Dict[str, Any]] = []
         for entry in entries:
             fact = entry.get('fact')
-            srcs = [s for s in entry.get('sources', []) if s not in _INTERNAL_LABELS]
+            srcs = [s for s in entry.get('sources', []) if s not in INTERNAL_SOURCE_LABELS]
             for v in (fact if isinstance(fact, list) else [fact]):
                 if v is None:
                     continue
@@ -804,7 +804,7 @@ class ReportDataBuilder:
                 quote = (e.get('source_quote') or e.get('value') or '')
                 quote = ' '.join(str(quote).split()).strip()
                 source = (e.get('source') or 'Research Source').strip()
-                if not quote or source in _INTERNAL_LABELS:
+                if not quote or source in INTERNAL_SOURCE_LABELS:
                     continue
                 key = (quote.lower(), source.lower())
                 if key in seen:
@@ -868,13 +868,13 @@ class ReportDataBuilder:
         translated_titles = self._get_translated_source_titles(universal_id)
 
         all_db_keys = set(_DB_FULL_NAMES.keys())
-        visible_sources = [s for s in sources if s not in _INTERNAL_LABELS]
+        visible_sources = [s for s in sources if s not in INTERNAL_SOURCE_LABELS]
 
         db_sources = [s for s in visible_sources if s in all_db_keys]
         research_sources: List[tuple] = []
         seen_citation_titles: set = set()
         for s in visible_sources:
-            if s in all_db_keys or s in _INTERNAL_LABELS:
+            if s in all_db_keys or s in INTERNAL_SOURCE_LABELS:
                 continue
             citation = title_to_citation.get(s.strip().lower())
             if citation:

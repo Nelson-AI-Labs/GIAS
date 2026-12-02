@@ -27,6 +27,7 @@ from haystack import component
 from haystack.dataclasses import ChatMessage
 
 from core.utils.generator_factory import create_generator
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +66,6 @@ Return ONLY a JSON array of objects with no explanation and no markdown fencing:
 Include only fields classified as "status". Omit all "content" fields from the response.
 """
 
-# Internal processing labels — never shown as citable sources in the rendered box.
-# Keep in sync with report_formatter.py and narrative_generator.py until those are
-# consolidated into core/utils/source_labels.py (Phase E2).
-_INTERNAL_SOURCE_LABELS: set = {'AI-normalization', 'Unknown', 'Research Source'}
 
 # E3.3: NUTS / EU Outermost Region codes → human-readable names.
 _NUTS_OUTERMOST: dict = {
@@ -264,7 +261,7 @@ class RegulatoryStatusExtractor:
         for entry in status_entries:
             label = self._humanize_field_name(entry["field_name"])
             value = self._format_value(entry["fact"])
-            visible_sources = [s for s in entry["sources"] if s not in _INTERNAL_SOURCE_LABELS]
+            visible_sources = [s for s in entry["sources"] if s not in INTERNAL_SOURCE_LABELS]
             if not visible_sources:
                 continue
 

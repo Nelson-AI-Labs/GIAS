@@ -15,6 +15,10 @@ import re
 from typing import Any, Dict
 
 
+# Internal processing labels: never shown or cited as sources in the report (#53).
+INTERNAL_SOURCE_LABELS = frozenset({'AI-normalization', 'Unknown', 'Research Source'})
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # ISO 3166-1 alpha-2 → full country name
 # Covers all codes that appear in GBIF/EASIN/WRiMS/IUCN datasets GIAS queries.
