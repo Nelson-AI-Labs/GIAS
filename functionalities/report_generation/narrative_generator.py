@@ -59,7 +59,7 @@ class NarrativeGeneratorComponent:
         """Load the narrative LLM generator and the base prompt template from disk."""
         self.generator = create_generator("narrative_generator")
         prompt_path = Path(__file__).parent / "report_generation_prompt.md"
-        with open(prompt_path, 'r') as f:
+        with open(prompt_path, 'r', encoding='utf-8') as f:
             self.base_prompt = f.read()
         # Set by pipeline before run() when a UI progress callback is wired in.
         # Signature: callback(fraction: float, message: str) where fraction is 0.0–1.0.
