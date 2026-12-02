@@ -972,107 +972,14 @@ __all__ = [
     # Convenience wrappers
     'get_field_values',
     'count_topic_stats',
-    # Manual classification helpers
-    'get_unknown_fields',
-    'count_unknown_fields',
+    # Persistence
     'save_categorized_data_by_id',
 ]
 
 
 # =============================================================================
-# MANUAL CLASSIFICATION HELPERS
+# PERSISTENCE
 # =============================================================================
-
-def get_unknown_fields(categorized_data: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """
-    Extract all fields from the 'unknown' category for manual classification.
-
-    Args:
-        categorized_data: Full categorized JSON structure
-
-    Returns:
-        List of unknown fields with metadata:
-        [
-            {
-                "field_name": str,
-                "field_data": List[Dict],  # Original field array with value/source/etc
-                "preview": str,  # Truncated preview of value for display
-                "sources": List[str],  # List of sources (GBIF, WRiMS, IUCN)
-                "data_type": str  # Type of first value
-            },
-            ...
-        ]
-
-    Example:
-        >>> data = load_categorized_data("Procambarus clarkii")
-        >>> unknown = get_unknown_fields(data)
-        >>> len(unknown)
-        5
-        >>> unknown[0]['field_name']
-        'authority'
-    """
-    if categorized_data is None:
-        return []
-
-    unknown_category = get_category(categorized_data, 'unknown')
-    if not unknown_category:
-        return []
-
-    unknown_fields = []
-
-    for field_name, field_data in unknown_category.items():
-        if not isinstance(field_data, list) or not field_data:
-            continue
-
-        # Get first value for preview and type
-        first_entry = field_data[0]
-        value = first_entry.get('value', '')
-        data_type = first_entry.get('data_type', 'unknown')
-
-        # Create preview (truncate if needed)
-        if value is None:
-            preview = "null"
-        elif isinstance(value, (list, dict)):
-            preview_str = json.dumps(value)
-            preview = preview_str[:100] + "..." if len(preview_str) > 100 else preview_str
-        else:
-            value_str = str(value)
-            preview = value_str[:100] + "..." if len(value_str) > 100 else value_str
-
-        # Collect all sources
-        sources = [entry.get('source', 'Unknown') for entry in field_data if 'source' in entry]
-
-        unknown_fields.append({
-            "field_name": field_name,
-            "field_data": field_data,
-            "preview": preview,
-            "sources": sources,
-            "data_type": data_type
-        })
-
-    return unknown_fields
-
-
-def count_unknown_fields(categorized_data: Optional[Dict[str, Any]]) -> int:
-    """
-    Count the number of fields in the 'unknown' category.
-
-    Args:
-        categorized_data: Full categorized JSON structure
-
-    Returns:
-        Number of uncategorized fields
-
-    Example:
-        >>> data = load_categorized_data("Procambarus clarkii")
-        >>> count_unknown_fields(data)
-        5
-    """
-    unknown_category = get_category(categorized_data, 'unknown')
-    if not unknown_category:
-        return 0
-    return len([k for k, v in unknown_category.items() if isinstance(v, list) and v])
-
 
 def save_categorized_data_by_id(
     universal_id: str,
