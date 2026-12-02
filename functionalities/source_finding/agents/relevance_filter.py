@@ -14,6 +14,7 @@ them — they still appear in the source list but are visually flagged.
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Any, Optional
 
 from haystack.dataclasses import ChatMessage
@@ -22,6 +23,8 @@ from core.utils.generator_factory import create_generator
 from functionalities.extraction.utils.json_parser import recover_json_from_response
 
 logger = logging.getLogger(__name__)
+
+_SCORE_WORKERS = 4  # concurrent relevance calls to Mistral (#95)
 
 # Created on first use: building it at import let a missing key or config take
 # down the whole source-finding package, and made the "no generator" fallback in
@@ -118,17 +121,25 @@ def score_relevance(
     topic_name, topic_description, key_concepts, priority_tier = _resolve_topic(research_topic)
     is_management_core = priority_tier == "management_core"
 
+    jobs = []
     for result in results:
         abstract = result.pop("_abstract", "") or ""
         title = result.get("title", "")
+        if title or abstract:
+            jobs.append((result, title, abstract))
 
-        if not title and not abstract:
-            continue
-
-        scored = _score_single(
+    def score(job):
+        _, title, abstract = job
+        return _score_single(
             title, abstract, species_name, topic_name, topic_description,
             key_concepts, is_management_core=is_management_core
         )
+
+    # One LLM call per result, run concurrently (#95); tests set 1 while recording.
+    with ThreadPoolExecutor(max_workers=_SCORE_WORKERS) as pool:
+        scores = list(pool.map(score, jobs))
+
+    for (result, _, _), scored in zip(jobs, scores):
         if scored is None or not scored.get("relevant", True):
             result["is_low_confidence"] = True
         if scored and "management_applicable" in scored:

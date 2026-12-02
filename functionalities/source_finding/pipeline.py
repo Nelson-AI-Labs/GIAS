@@ -15,7 +15,10 @@ APIs run per search term:
 """
 
 import logging
+import threading
+import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
@@ -44,6 +47,77 @@ from core.utils.cache_manager import get_search_results_dir
 from core.utils.json_io import write_json_atomic
 
 logger = logging.getLogger(__name__)
+
+
+# ----------------------------------------------------------------------------
+# Concurrent search calls (#95)
+# ----------------------------------------------------------------------------
+# One topic makes ~11 search terms x 4-5 APIs calls; run them concurrently.
+# Per-API caps stay under each service's published limit (checked 2026-12-02):
+# Semantic Scholar 1 req/s with a key, Europe PMC 10/s, OpenAlex 10/s without
+# a key, DOAJ 2/s. Tests set _SEARCH_WORKERS = 1 while recording (vcrpy).
+_SEARCH_WORKERS = 8
+_API_SLOTS = {
+    "semantic_scholar": threading.Semaphore(3),  # starts still >= 1 s apart
+    "europe_pmc": threading.Semaphore(3),
+    "openalex": threading.Semaphore(3),
+    "doaj": threading.Semaphore(2),
+    "google_scholar": threading.Semaphore(1),
+}
+_S2_MIN_INTERVAL_S = 1.0
+_s2_last_start = [0.0]
+_s2_start_lock = threading.Lock()
+
+# Google Scholar: capped at the first 2 search terms per run to protect the
+# SerpAPI free quota (100 credits/month).
+_GS_TERM_CAP = 2
+_GS_RESULT_CAP = 5
+
+
+def _search_one_api(api: str, search_term: str, species_name: str,
+                    research_topic: str, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """One search call to one API; returns its results tagged with the query, [] on failure."""
+    full_query = f'"{species_name}" {search_term}'
+    year_min, year_max = filters.get("year_min"), filters.get("year_max")
+    include_grey = filters.get("include_grey_literature", True)
+    with _API_SLOTS[api]:
+        try:
+            if api == "semantic_scholar":
+                with _s2_start_lock:  # 1 request per second, however many are open
+                    wait = _S2_MIN_INTERVAL_S - (time.monotonic() - _s2_last_start[0])
+                    if wait > 0:
+                        time.sleep(wait)
+                    _s2_last_start[0] = time.monotonic()
+                data = semantic_scholar_search_json(
+                    query=full_query, research_topic=research_topic, year_min=year_min,
+                    year_max=year_max, include_grey=include_grey, limit=10)
+            elif api == "europe_pmc":
+                data = europe_pmc_search_json(
+                    query=full_query, page_size=10, year_min=year_min, year_max=year_max,
+                    open_access_only=filters.get("open_access_only", False), include_grey=include_grey)
+            elif api == "openalex":
+                data = openalex_search_json(
+                    query=full_query, research_topic=research_topic, year_min=year_min,
+                    year_max=year_max, limit=10)
+            elif api == "doaj":
+                data = doaj_search_json(
+                    query=full_query, research_topic=research_topic, year_min=year_min,
+                    year_max=year_max, limit=10)
+            else:
+                data = google_scholar_search_json(
+                    query=full_query, research_topic=research_topic, year_min=year_min,
+                    year_max=year_max, limit=_GS_RESULT_CAP)
+        except Exception as e:
+            logger.warning("%s failed for '%s': %s", api, search_term, e)
+            return []
+    if "error" in data:
+        return []
+    results = data.get("results", [])
+    for r in results:
+        r["search_term_used"] = search_term
+        r["full_query_used"] = full_query
+        r["species_context"] = species_name
+    return results
 
 
 # ============================================================================
@@ -97,10 +171,6 @@ class SearchExecutorComponent:
             Dict with search_results, total_results, cache_filepath, api_breakdown
         """
         filters = search_filters or {}
-        year_min = filters.get("year_min")
-        year_max = filters.get("year_max")
-        open_access_only = filters.get("open_access_only", False)
-        include_grey = filters.get("include_grey_literature", True)
 
         ss_results: List[Dict[str, Any]] = []
         pmc_results: List[Dict[str, Any]] = []
@@ -115,109 +185,27 @@ class SearchExecutorComponent:
 
         # Google Scholar: always runs, capped at first 2 search terms per run
         # to protect the SerpAPI free quota (100 credits/month).
-        gs_search_count = 0
-        _GS_TERM_CAP = 2
-        _GS_RESULT_CAP = 5
 
-        for search_term in search_terms:
-            full_query = f'"{species_name}" {search_term}'
-
-            # -- Semantic Scholar --
-            try:
-                data = semantic_scholar_search_json(
-                    query=full_query,
-                    research_topic=research_topic,
-                    year_min=year_min,
-                    year_max=year_max,
-                    include_grey=include_grey,
-                    limit=10,
-                )
-                if "error" not in data:
-                    for r in data.get("results", []):
-                        r["search_term_used"] = search_term
-                        r["full_query_used"] = full_query
-                        r["species_context"] = species_name
-                        ss_results.append(r)
-            except Exception as e:
-                logger.warning("Semantic Scholar failed for '%s': %s", search_term, e)
-
-            # -- Europe PMC --
-            try:
-                data = europe_pmc_search_json(
-                    query=full_query,
-                    page_size=10,
-                    year_min=year_min,
-                    year_max=year_max,
-                    open_access_only=open_access_only,
-                    include_grey=include_grey,
-                )
-                if "error" not in data:
-                    for r in data.get("results", []):
-                        r["search_term_used"] = search_term
-                        r["full_query_used"] = full_query
-                        r["species_context"] = species_name
-                        pmc_results.append(r)
-            except Exception as e:
-                logger.warning("Europe PMC failed for '%s': %s", search_term, e)
-
-            # -- OpenAlex --
-            try:
-                data = openalex_search_json(
-                    query=full_query,
-                    research_topic=research_topic,
-                    year_min=year_min,
-                    year_max=year_max,
-                    limit=10,
-                )
-                for r in data.get("results", []):
-                    r["search_term_used"] = search_term
-                    r["full_query_used"] = full_query
-                    r["species_context"] = species_name
-                    oa_results.append(r)
-            except Exception as e:
-                logger.warning("OpenAlex failed for '%s': %s", search_term, e)
-
-            # -- DOAJ (management-core topics only) --
+        # Every (API, search term) call runs concurrently; per-API caps keep each
+        # service within its published rate limit (#95).
+        calls = []
+        for i, search_term in enumerate(search_terms):
+            calls += [("semantic_scholar", search_term), ("europe_pmc", search_term), ("openalex", search_term)]
             if is_management_core:
-                try:
-                    data = doaj_search_json(
-                        query=full_query,
-                        research_topic=research_topic,
-                        year_min=year_min,
-                        year_max=year_max,
-                        limit=10,
-                    )
-                    for r in data.get("results", []):
-                        r["search_term_used"] = search_term
-                        r["full_query_used"] = full_query
-                        r["species_context"] = species_name
-                        doaj_results.append(r)
-                except Exception as e:
-                    logger.warning("DOAJ failed for '%s': %s", search_term, e)
-
-            # -- Google Scholar (always on, capped at first 2 search terms to protect quota) --
-            if gs_search_count < _GS_TERM_CAP:
-                try:
-                    data = google_scholar_search_json(
-                        query=full_query,
-                        research_topic=research_topic,
-                        year_min=year_min,
-                        year_max=year_max,
-                        limit=_GS_RESULT_CAP,
-                    )
-                    gs_search_count += 1
-                    for r in data.get("results", []):
-                        r["search_term_used"] = search_term
-                        r["full_query_used"] = full_query
-                        r["species_context"] = species_name
-                        gs_results.append(r)
-                    logger.info(
-                        "Google Scholar: %d results (credit %d/%d used this run)",
-                        len(data.get("results", [])), gs_search_count, _GS_TERM_CAP,
-                    )
-                except Exception as e:
-                    logger.warning("Google Scholar failed for '%s': %s", search_term, e)
-
+                calls.append(("doaj", search_term))
+            if i < _GS_TERM_CAP:
+                calls.append(("google_scholar", search_term))
+        buckets = {"semantic_scholar": ss_results, "europe_pmc": pmc_results, "openalex": oa_results,
+                   "doaj": doaj_results, "google_scholar": gs_results}
+        with ThreadPoolExecutor(max_workers=_SEARCH_WORKERS) as pool:
+            futures = [(api, pool.submit(_search_one_api, api, term, species_name, research_topic, filters))
+                       for api, term in calls]
+            for api, future in futures:  # submission order keeps results deterministic
+                buckets[api].extend(future.result())
+        gs_search_count = sum(1 for api, _ in calls if api == "google_scholar")
+        if gs_search_count:
+            logger.info("Google Scholar: %d results (credit %d/%d used this run)",
+                        len(gs_results), gs_search_count, _GS_TERM_CAP)
 
         # -- Tavily: one call per topic run (1 credit), never per search term --
         try:
