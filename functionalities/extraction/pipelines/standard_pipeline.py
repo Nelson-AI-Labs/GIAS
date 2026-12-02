@@ -155,6 +155,12 @@ def prepare_document(pdf_bytes: bytes, source_metadata: Dict[str, Any],
             "figures": converted.get("figures", [])}
 
 
+# Hybrid retrieval weight for topic extraction (standard and custom topics alike):
+# topic queries are descriptive paraphrases (not verbatim text), so semantic
+# scoring needs real weight to anchor them.
+TOPIC_BM25_ALPHA = 0.60
+
+
 def create_source_extraction_pipeline(
     generator: Any,
     verification_generator: Any,
@@ -169,10 +175,8 @@ def create_source_extraction_pipeline(
     """
     pipeline = Pipeline()
 
-    # bm25_alpha=0.60: topic queries are descriptive paraphrases (not verbatim text),
-    # so semantic scoring needs real weight to anchor them.
     pipeline.add_component("extraction_agent", DataExtractionAgent(
-        generator=generator, coverage_check=coverage_check, bm25_alpha=0.60))
+        generator=generator, coverage_check=coverage_check, bm25_alpha=TOPIC_BM25_ALPHA))
     pipeline.add_component("verification_agent",
                            ExtractionVerificationAgent(generator=verification_generator))
     pipeline.add_component("output_saver", OutputSaver())

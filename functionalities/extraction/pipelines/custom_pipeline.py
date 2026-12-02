@@ -48,7 +48,8 @@ from functionalities.extraction.utils.prompt_loader import load_custom_prompt, s
 from functionalities.extraction.utils.output_saver import save_extraction_output
 from functionalities.extraction.agents.verification_agent import ExtractionVerificationAgent
 
-from core.utils.generator_factory import create_generator
+from core.utils.generator_factory import create_generator, get_agent_config
+from functionalities.extraction.pipelines.standard_pipeline import TOPIC_BM25_ALPHA
 from core.utils.session_context import get_session_id
 
 
@@ -262,7 +263,13 @@ def run_custom_topic_extraction(
         markdown_text = document["markdown_text"]
 
         # Extract structured data
-        extraction_agent = DataExtractionAgent(generator=create_generator("data_extraction"))
+        # Same settings as standard topics (#92): coverage pass per agents.json,
+        # same retrieval weight, so the two paths cost the same and compare fairly.
+        extraction_agent = DataExtractionAgent(
+            generator=create_generator("data_extraction"),
+            coverage_check=get_agent_config("data_extraction").get("coverage_check", True),
+            bm25_alpha=TOPIC_BM25_ALPHA,
+        )
         extraction_result = extraction_agent.run(
             markdown_text=markdown_text,
             species_name=species_name,
