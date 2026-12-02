@@ -250,52 +250,42 @@ class SearchExecutorComponent:
         except Exception as e:
             logger.warning("Tavily failed: %s", e)
 
-        # Initial-run caps per API:
-        #   Free academic APIs (SS / PMC / OpenAlex / DOAJ): top-4 by citation count.
-        #   Fetch stays at limit=10/page_size=10 per term so the citation sort has
-        #   a wider pool to pick the best 4 from; capping here keeps the initial
-        #   result set to ~22–24 total per topic.
-        #   Credit-metered (GS / Tavily): capped at 5. They run once per topic and
-        #   are never re-queried by "Show more sources".
+        # Initial-run selection per API (#97): dedup, apply user filters, take the
+        # most-cited _SCORE_POOL candidates, score them all for relevance in one
+        # concurrent batch, then keep the top _FREE_API_CAP with relevant papers
+        # first. Ranking by citations alone, then capping before scoring, let
+        # highly cited generic papers crowd out species-specific ones.
+        # Credit-metered (GS / Tavily): capped at 5; they run once per topic and
+        # are never re-queried by "Show more sources".
         _FREE_API_CAP = 4
         _CREDIT_API_CAP = 5
+        _SCORE_POOL = 8
 
-        # -- Deduplicate SS, apply user filters, then score relevance --
-        ss_results = _deduplicate(ss_results)
-        ss_results = apply_filters(ss_results, filters)
-        ss_results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
-        ss_results = ss_results[:_FREE_API_CAP]
-        ss_results = score_relevance(ss_results, species_name, research_topic)
+        def _candidates(results, pool, by_citations=True):
+            results = apply_filters(_deduplicate(results), filters)
+            if by_citations:
+                results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
+            return results[:pool]
 
-        # -- Deduplicate PMC, apply user filters, then score relevance --
-        pmc_results = _deduplicate(pmc_results)
-        pmc_results = apply_filters(pmc_results, filters)
-        pmc_results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
-        pmc_results = pmc_results[:_FREE_API_CAP]
-        pmc_results = score_relevance(pmc_results, species_name, research_topic)
+        pools = {
+            "ss": _candidates(ss_results, _SCORE_POOL),
+            "pmc": _candidates(pmc_results, _SCORE_POOL),
+            "oa": _candidates(oa_results, _SCORE_POOL),
+            "doaj": _candidates(doaj_results, _SCORE_POOL, by_citations=False),
+            "gs": _candidates(gs_results, _CREDIT_API_CAP, by_citations=False),
+        }
+        score_relevance([r for pool in pools.values() for r in pool] + tv_results,
+                        species_name, research_topic)  # scores in place
 
-        # -- Deduplicate OpenAlex, apply user filters, then score relevance --
-        oa_results = _deduplicate(oa_results)
-        oa_results = apply_filters(oa_results, filters)
-        oa_results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
-        oa_results = oa_results[:_FREE_API_CAP]
-        oa_results = score_relevance(oa_results, species_name, research_topic)
+        def _keep(pool, cap):
+            # Stable sort: relevant first, citation order kept within each group.
+            return sorted(pool, key=lambda r: bool(r.get("is_low_confidence")))[:cap]
 
-        # -- Deduplicate DOAJ, apply user filters, then score relevance --
-        doaj_results = _deduplicate(doaj_results)
-        doaj_results = apply_filters(doaj_results, filters)
-        doaj_results = doaj_results[:_FREE_API_CAP]
-        doaj_results = score_relevance(doaj_results, species_name, research_topic)
-
-        # -- Deduplicate Google Scholar, apply user filters, then score relevance --
-        gs_results = _deduplicate(gs_results)
-        gs_results = apply_filters(gs_results, filters)
-        gs_results = gs_results[:_CREDIT_API_CAP]
-        gs_results = score_relevance(gs_results, species_name, research_topic)
-
-        # -- Score Tavily grey literature results --
-        if tv_results:
-            tv_results = score_relevance(tv_results, species_name, research_topic)
+        ss_results = _keep(pools["ss"], _FREE_API_CAP)
+        pmc_results = _keep(pools["pmc"], _FREE_API_CAP)
+        oa_results = _keep(pools["oa"], _FREE_API_CAP)
+        doaj_results = _keep(pools["doaj"], _FREE_API_CAP)
+        gs_results = _keep(pools["gs"], _CREDIT_API_CAP)
 
         # -- E6.3: Management relevance sort (management-core topics only) --
         # After relevance scoring, re-sort each API pool so management-applicable

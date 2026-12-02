@@ -453,8 +453,20 @@ def _render_left_list(research_sources: dict, research_state: dict) -> None:
             if any(_STATUS_PREDICATES[s](v) for s in selected_status)
         }
 
+    # Low-relevance sources are hidden unless asked for (#97); one the user has
+    # already worked on (PDF uploaded or facts extracted) always stays visible.
+    def _hideable(v: dict) -> bool:
+        return (bool(v.get('is_low_confidence')) and not v.get('uploaded_pdf')
+                and not v.get('extraction_results') and not v.get('is_manual_upload'))
+    low_n = sum(1 for v in filtered.values() if _hideable(v))
+    show_low = bool(low_n) and st.toggle(
+        f"Show low-relevance sources ({low_n})", key="src_show_low",
+        help="GIAS's relevance check found these papers mostly unrelated to the species or topic.")
+    if not show_low:
+        filtered = {k: v for k, v in filtered.items() if not _hideable(v)}
+
     _PAGE_SIZE = 10
-    filter_key = ','.join(sorted(selected_topics + selected_types + selected_status))
+    filter_key = ','.join(sorted(selected_topics + selected_types + selected_status)) + (',low' if show_low else '')
     count_key = f"page_display_left__{filter_key}"
     displayed_count = st.session_state.get(count_key, _PAGE_SIZE)
 
