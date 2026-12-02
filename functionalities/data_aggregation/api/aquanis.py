@@ -356,8 +356,8 @@ def get_comprehensive_aquanis_data(species_name: str) -> Dict[str, Any]:
         species_data   = species_future.result()
         introductions  = intros_future.result()
 
-    if not species_data:
-        return {}
+    if not isinstance(species_data, dict):
+        return {}  # no data, or an unexpected top-level array
 
     # Unwrap {"data": [{...}]} envelope — API wraps all responses in a data array
     species_record = species_data
