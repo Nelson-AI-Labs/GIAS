@@ -178,10 +178,11 @@ class ReportDataBuilder:
     def build_management_matrix(
         self, cleaned_data: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        """Return {columns, rows} for the management-priority table, or None.
+        """Return {columns, rows} for the management-methods table, or None.
 
-        Populated from cleaned management_biosecurity fields where available;
-        explicit '—' cells for gaps make the data absence visible (E4.3).
+        Populated from cleaned management_biosecurity fields. Cost, feasibility
+        and priority columns were dropped (#94): no source provides them, so
+        they were always '—'.
         """
         mgmt = cleaned_data.get('management_biosecurity', {})
         if not mgmt:
@@ -231,8 +232,7 @@ class ReportDataBuilder:
         for field, label in _method_fields.items():
             best = _best_entry(mgmt.get(field, []))
             if best:
-                rows.append([label, _fact_snippet(best.get('fact')),
-                             '—', '—', '—', _row_sources(best)])
+                rows.append([label, _fact_snippet(best.get('fact')), _row_sources(best)])
 
         for field, entries in mgmt.items():
             if field in _method_fields or field in _non_method_fields:
@@ -242,14 +242,13 @@ class ReportDataBuilder:
                 continue
             rows.append([field.replace('_', ' ').title(),
                          _fact_snippet(best.get('fact')),
-                         '—', '—', '—', _row_sources(best)])
+                         _row_sources(best)])
 
-        columns = ["Method / Evidence", "Detail", "Estimated Cost",
-                   "Feasibility", "Priority", "Source"]
+        columns = ["Method / Evidence", "Detail", "Source"]
         if not rows:
-            rows = [["—", "No management method data in sources", "—", "—", "—", "—"]]
+            rows = [["—", "No management method data in sources", "—"]]
         # source_col → template renders that column as clickable source chips.
-        return {"columns": columns, "rows": rows, "source_col": 5}
+        return {"columns": columns, "rows": rows, "source_col": 2}
 
     # =====================================================================
     # KPI TILES

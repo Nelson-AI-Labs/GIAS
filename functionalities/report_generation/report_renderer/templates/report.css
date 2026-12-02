@@ -275,7 +275,7 @@ a{ color:var(--ocean-700); overflow-wrap:anywhere; }
 /* ============================================================
    GIAS EXTENSIONS  (not in the original redesign kit)
    Four blocks the kit left out but the tool must keep:
-   silhouette plate, distribution map, management-priority matrix,
+   silhouette plate, distribution map, management-methods table,
    report metadata. All obey the same flow/no-overflow rules above.
    ============================================================ */
 
