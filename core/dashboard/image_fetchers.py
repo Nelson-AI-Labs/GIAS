@@ -13,12 +13,19 @@ from typing import Optional
 import requests
 
 from core.dashboard.data_loaders import load_categorized_species_json
+from core.utils.bounded_cache import BoundedCache
 from core.utils.config_loader import get_contact_email
 
 
 # ============================================================================
 # IMAGE FETCHING FUNCTIONS
 # ============================================================================
+
+# Wikipedia lookups per species name, kept for the process (#21): every dashboard
+# render and report build asked en.wikipedia.org again (up to two requests, 10 s
+# timeout each). "" marks "no Wikipedia image", so misses are cached too; the
+# cached-data and GBIF fallbacks below still run for those.
+_WIKIPEDIA_IMAGE_CACHE = BoundedCache(max_items=256)
 
 def get_species_image_url(species_name: str, universal_id: Optional[str] = None, gbif_key: Optional[int] = None) -> Optional[str]:
     """
@@ -33,7 +40,10 @@ def get_species_image_url(species_name: str, universal_id: Optional[str] = None,
         Image URL string or None
     """
     # Priority 1: Wikipedia API (curated editorial images)
-    wikipedia_image = fetch_wikipedia_image(species_name)
+    wikipedia_image = _WIKIPEDIA_IMAGE_CACHE.get(species_name)
+    if wikipedia_image is None:
+        wikipedia_image = fetch_wikipedia_image(species_name) or ""
+        _WIKIPEDIA_IMAGE_CACHE.put(species_name, wikipedia_image)
     if wikipedia_image:
         return wikipedia_image
 
