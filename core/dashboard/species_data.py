@@ -406,11 +406,11 @@ def get_environmental_data(species_name: str, universal_id: Optional[str] = None
     return data
 
 
-def get_morphological_data(species_name: str, universal_id: Optional[str] = None) -> Dict[str, Any]:
-    """Get morphological traits data from AI-categorized JSON with multi-source support."""
+def _get_trait_data(species_name: str, kind: str, universal_id: Optional[str] = None) -> Dict[str, Any]:
+    """Get one trait category (kind = 'morphological' or 'physiological') from AI-categorized JSON."""
     default_data = {
-        "morphological_attributes": [],
-        "morphological_attributes_count": 0,
+        f"{kind}_attributes": [],
+        f"{kind}_attributes_count": 0,
         "attributes_by_type": {},
         "quality_summary": {},
         "measurement_types": [],
@@ -418,19 +418,19 @@ def get_morphological_data(species_name: str, universal_id: Optional[str] = None
     }
 
     data = default_data.copy()
-    morph_traits = get_category_data(species_name, 'morphological_traits', universal_id=universal_id)
+    traits = get_category_data(species_name, f'{kind}_traits', universal_id=universal_id)
 
-    if not morph_traits:
+    if not traits:
         data["error"] = f"Species '{species_name}' not found in categorized cache"
         return data
 
-    # Extract all morphological trait fields (each field is a separate trait)
+    # Extract all trait fields (each field is a separate trait)
     all_attributes = []
     attributes_by_type = {}
     quality_summary = {}
     measurement_types = set()
 
-    for field_name, field_data in morph_traits.items():
+    for field_name, field_data in traits.items():
         # Extract the trait value using multi-source support
         field_info = extract_multi_source_field(field_data)
         trait_value = field_info['primary_value']
@@ -465,8 +465,8 @@ def get_morphological_data(species_name: str, universal_id: Optional[str] = None
             quality = enhanced_attr['quality_status']
             quality_summary[quality] = quality_summary.get(quality, 0) + 1
 
-    data['morphological_attributes'] = all_attributes
-    data['morphological_attributes_count'] = len(all_attributes)
+    data[f'{kind}_attributes'] = all_attributes
+    data[f'{kind}_attributes_count'] = len(all_attributes)
     data['attributes_by_type'] = attributes_by_type
     data['quality_summary'] = quality_summary
     data['measurement_types'] = sorted(list(measurement_types))
@@ -477,79 +477,16 @@ def get_morphological_data(species_name: str, universal_id: Optional[str] = None
         data['data_sources'] = categorized_data.get('sources', [])
 
     return data
+
+
+def get_morphological_data(species_name: str, universal_id: Optional[str] = None) -> Dict[str, Any]:
+    """Get morphological traits data from AI-categorized JSON with multi-source support."""
+    return _get_trait_data(species_name, 'morphological', universal_id)
 
 
 def get_physiological_data(species_name: str, universal_id: Optional[str] = None) -> Dict[str, Any]:
     """Get physiological traits data from AI-categorized JSON with multi-source support."""
-    default_data = {
-        "physiological_attributes": [],
-        "physiological_attributes_count": 0,
-        "attributes_by_type": {},
-        "quality_summary": {},
-        "measurement_types": [],
-        "data_sources": []
-    }
-
-    data = default_data.copy()
-    physio_traits = get_category_data(species_name, 'physiological_traits', universal_id=universal_id)
-
-    if not physio_traits:
-        data["error"] = f"Species '{species_name}' not found in categorized cache"
-        return data
-
-    # Extract all physiological trait fields (each field is a separate trait)
-    all_attributes = []
-    attributes_by_type = {}
-    quality_summary = {}
-    measurement_types = set()
-
-    for field_name, field_data in physio_traits.items():
-        # Extract the trait value using multi-source support
-        field_info = extract_multi_source_field(field_data)
-        trait_value = field_info['primary_value']
-
-        if trait_value and isinstance(trait_value, dict):
-            # Get source information from the first entry in field_data
-            source = 'Unknown'
-            if isinstance(field_data, list) and len(field_data) > 0:
-                source = field_data[0].get('source', 'Unknown')
-
-            # Create enhanced attribute dict with metadata
-            enhanced_attr = {
-                'field_name': field_name,
-                'measurement_type': trait_value.get('measurement_type', 'Other'),
-                'value': trait_value.get('value', 'N/A'),
-                'reference': trait_value.get('reference', ''),
-                'quality_status': trait_value.get('quality_status', 'unknown'),
-                'type_id': trait_value.get('type_id'),
-                'source': source
-            }
-
-            all_attributes.append(enhanced_attr)
-
-            # Group by measurement type
-            mtype = enhanced_attr['measurement_type']
-            measurement_types.add(mtype)
-            if mtype not in attributes_by_type:
-                attributes_by_type[mtype] = []
-            attributes_by_type[mtype].append(enhanced_attr)
-
-            # Count quality statuses
-            quality = enhanced_attr['quality_status']
-            quality_summary[quality] = quality_summary.get(quality, 0) + 1
-
-    data['physiological_attributes'] = all_attributes
-    data['physiological_attributes_count'] = len(all_attributes)
-    data['attributes_by_type'] = attributes_by_type
-    data['quality_summary'] = quality_summary
-    data['measurement_types'] = sorted(list(measurement_types))
-
-    # Add data sources
-    categorized_data = load_categorized_species_json(species_name, universal_id=universal_id)
-    if categorized_data:
-        data['data_sources'] = categorized_data.get('sources', [])
-
-    return data
+    return _get_trait_data(species_name, 'physiological', universal_id)
 
 
 def get_biological_data(species_name: str, universal_id: Optional[str] = None) -> Dict[str, Any]:
