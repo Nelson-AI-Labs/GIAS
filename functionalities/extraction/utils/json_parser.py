@@ -128,91 +128,6 @@ def recover_json_from_response(response_text: str) -> Tuple[Dict[str, Any], List
     )
 
 
-def validate_extraction_structure(
-    data: Dict[str, Any],
-    strict: bool = True
-) -> Dict[str, Any]:
-    """
-    Validate that extraction data follows flat JSON rules.
-
-    Rules:
-    1. Each field must be a dictionary with a 'reasoning' key
-    2. Any model-authored 'value' is stripped — find_passage tool result provides verbatim text
-    3. Fields without 'candidate_source_quote' are dropped downstream by verification
-
-    Args:
-        data: Parsed JSON data from extraction
-        strict: If True, reject nested values. If False, warn only.
-
-    Returns:
-        Validated data (with invalid fields removed if strict=True)
-    """
-    if not isinstance(data, dict):
-        raise ValueError("Response must be a JSON object (dict)")
-
-    validated_data = {}
-    rejected_fields = []
-
-    for field_name, field_data in data.items():
-        # Check structure
-        if not isinstance(field_data, dict):
-            rejected_fields.append((field_name, "Not a dictionary"))
-            continue
-
-        # Strip any model-authored value — tool result provides verbatim text
-        if "value" in field_data:
-            stripped = field_data.pop("value")
-            if isinstance(stripped, (dict, list)):
-                print(f"⚠ [json_parser] Stripped nested value for '{field_name}' (model wrote a nested structure)")
-
-        # Ensure reasoning exists (default if missing)
-        if "reasoning" not in field_data:
-            field_data["reasoning"] = "Extracted from research source"
-
-        validated_data[field_name] = field_data
-
-    # Report rejected fields
-    if rejected_fields:
-        print(f"\n{'='*60}")
-        print(f"Flat JSON Validation: {len(rejected_fields)} field(s) rejected")
-        print(f"{'='*60}")
-        for field, reason in rejected_fields:
-            print(f"  ✗ {field}: {reason}")
-        print(f"{'='*60}\n")
-
-    return validated_data
-
-
-def parse_and_validate_extraction(
-    response_text: str,
-    strict: bool = True
-) -> Dict[str, Any]:
-    """
-    Combined parsing + validation for extraction responses.
-
-    This is the main entry point for processing AI extraction responses.
-    It combines JSON recovery and structure validation in a single operation.
-
-    Args:
-        response_text: Raw text response from AI
-        strict: If True, enforce strict flat JSON validation
-
-    Returns:
-        Validated dictionary with extracted data
-
-    Raises:
-        json.JSONDecodeError: If JSON parsing fails after all recovery attempts
-        ValueError: If structure validation fails
-    """
-    # Step 1: Recover JSON from response
-    parsed_data, _ = recover_json_from_response(response_text)
-
-    # Step 2: Validate structure
-    validated_data = validate_extraction_structure(parsed_data, strict=strict)
-
-    return validated_data
-
-
 def recover_json_array_from_response(response_text: str) -> List[Any]:
     """
     JSON recovery for AI responses that return arrays rather than objects.
@@ -262,16 +177,3 @@ def recover_json_array_from_response(response_text: str) -> List[Any]:
             pass
 
     return []
-
-
-def is_flat_value(value: Any) -> bool:
-    """
-    Check if a value is flat (not nested).
-
-    Args:
-        value: Value to check
-
-    Returns:
-        True if value is flat (string, number, bool, None), False if nested
-    """
-    return not isinstance(value, (dict, list))

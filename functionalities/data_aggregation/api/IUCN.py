@@ -13,11 +13,6 @@ import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Any, Optional
 
-from functionalities.data_aggregation.api.api_data_utils import (
-    flatten_nested_fields,
-    flatten_with_get,
-    transform_list_field
-)
 from core.utils.config_loader import get_secret, get_contact_email
 
 # ============================================================================
@@ -430,91 +425,6 @@ def get_comprehensive_iucn_data(species_name: str) -> Dict[str, Any]:
     }
 
 # ============================================================================
-# DATA FLATTENING FUNCTION
-# ============================================================================
-
-# IUCN-specific configuration for flattening
-_IUCN_DIRECT_FIELDS = [
-    'threats', 'conservation_measures', 'stresses',
-    'common_names', 'synonyms', 'countries',
-    'historical_assessments', 'use_trade',
-    'citation', 'habitat_ecology_text'
-]
-
-_IUCN_GEOGRAPHIC_RANGE_MAPPINGS = {
-    'range_size_km2': 'range_size_km2',
-    'elevation_upper': 'elevation_upper',
-    'elevation_lower': 'elevation_lower',
-    'depth_upper': 'depth_upper',
-    'depth_lower': 'depth_lower',
-    'text': 'geographic_range_text'
-}
-
-_IUCN_POPULATION_MAPPINGS = {
-    'size': 'population_size',
-    'severely_fragmented': 'population_severely_fragmented',
-    'number_of_locations': 'number_of_locations',
-    'number_of_mature_individuals': 'number_of_mature_individuals',
-    'text': 'population_text'
-}
-
-# Habitat field key transformations (camelCase to snake_case)
-_IUCN_HABITAT_KEY_MAPPINGS = {
-    'majorImportance': 'major_importance'
-}
-
-
-def _process_conservation_status(source: Dict[str, Any], target: Dict[str, Any]) -> None:
-    """Process IUCN conservation_status with field mappings."""
-    flatten_with_get(source, target, {
-        'iucn_category': 'iucn_status',
-        'population_trend': 'population_trend',
-        'assessment_date': 'assessment_date',
-        'rationale': 'rationale'
-    })
-
-
-def _process_geographic_range(source: Dict[str, Any], target: Dict[str, Any]) -> None:
-    """Process IUCN geographic_range with field mappings."""
-    flatten_with_get(source, target, _IUCN_GEOGRAPHIC_RANGE_MAPPINGS)
-
-
-def _process_population(source: Dict[str, Any], target: Dict[str, Any]) -> None:
-    """Process IUCN population data with field mappings."""
-    flatten_with_get(source, target, _IUCN_POPULATION_MAPPINGS)
-
-
-def flatten_iucn_data(iucn_data: Dict[str, Any], species_name: str) -> Dict[str, Any]:
-    """
-    Flatten the nested IUCN data structure for better schema matching.
-
-    Uses the shared flatten_nested_fields utility with IUCN-specific configuration
-    and custom processors for complex nested structures.
-    """
-    # Use shared utility for basic flattening
-    flattened = flatten_nested_fields(
-        data=iucn_data,
-        direct_fields=_IUCN_DIRECT_FIELDS,
-        nested_keys=['taxonomy', 'metadata'],
-        custom_processors={
-            'conservation_status': _process_conservation_status,
-            'geographic_range': _process_geographic_range,
-            'population': _process_population
-        }
-    )
-
-    # Set species_name from parameter (required field)
-    flattened['species_name'] = species_name
-
-    # Transform habitats_list with key mappings (camelCase -> snake_case)
-    if 'habitats_list' in iucn_data:
-        flattened['habitats_list'] = transform_list_field(
-            iucn_data, 'habitats_list', _IUCN_HABITAT_KEY_MAPPINGS
-        )
-
-    return flattened
-
-# ============================================================================
 # HAYSTACK COMPONENT FOR PIPELINE INTEGRATION
 # ============================================================================
 
@@ -667,14 +577,7 @@ if __name__ == "__main__":
         print("SUCCESS: Successfully retrieved comprehensive IUCN data")
         print(f"   Data keys: {list(comprehensive_data.keys())}")
         
-        print("\n4. Testing data flattening:")
-        flattened_data = flatten_iucn_data(comprehensive_data, species_to_test)
-        print(f"   Flattened keys: {list(flattened_data.keys())}")
-        
-        print("\n5. Sample flattened data:")
-        print(json.dumps(flattened_data, indent=2, default=str))
-        
-        print("\n6. Testing IUCNComponent:")
+        print("\n4. Testing IUCNComponent:")
         component = IUCNComponent()
         result = component.run(species_to_test)
         print(f"   Component status: {result.get('cache_status')}")

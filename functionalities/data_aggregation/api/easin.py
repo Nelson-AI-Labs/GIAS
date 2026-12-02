@@ -15,7 +15,6 @@ from typing import Dict, List, Any, Optional
 from urllib.parse import quote
 from haystack.tools import Tool
 
-from functionalities.data_aggregation.api.api_data_utils import flatten_nested_fields
 from core.utils.config_loader import get_contact_email
 
 # ============================================================================
@@ -209,40 +208,6 @@ def get_core_easin_data(species_name: str) -> Dict[str, Any]:
     }
 
     return result
-
-
-# ============================================================================
-# DATA FLATTENING FUNCTION
-# ============================================================================
-
-# EASIN-specific configuration for flattening
-_EASIN_DIRECT_FIELDS = [
-    'species_name', 'authorship', 'easin_id', 'easin_url',
-    'status', 'has_impact', 'is_eu_concern', 'is_outermost_concern',
-    'concerned_outermost_regions', 'is_ms_concern', 'concerned_member_states',
-    'is_horizon_scanning', 'first_introductions_in_eu', 'present_in_countries',
-    'is_part_native', 'native_range', 'cbd_pathways', 'impact_sources',
-    'impact_on_sectors', 'common_names', 'synonyms', 'last_revision_date'
-]
-
-
-def flatten_easin_data(easin_data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Flatten the EASIN data structure for better schema matching.
-
-    Uses the shared flatten_nested_fields utility with EASIN-specific configuration.
-
-    Args:
-        easin_data: Raw EASIN data from get_core_easin_data()
-
-    Returns:
-        Flattened dictionary
-    """
-    return flatten_nested_fields(
-        data=easin_data,
-        direct_fields=_EASIN_DIRECT_FIELDS,
-        nested_keys=['taxonomy']  # EASIN doesn't have a metadata dict to flatten
-    )
 
 
 # ============================================================================

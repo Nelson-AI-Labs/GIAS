@@ -27,7 +27,6 @@ from haystack.dataclasses import ChatMessage
 from core.registries.topic_registry import StandardTopicRegistry
 from core.registries.context_registry import ContextPromptRegistry
 from core.services.species_context_service import get_wrong_species
-from functionalities.extraction.utils.json_parser import parse_and_validate_extraction
 from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback, format_synonym_note
 from functionalities.extraction.utils.paragraph_resolver import ParagraphResolver
 from functionalities.extraction.utils.tool_args import coerce_tool_args, text_tool_calls
@@ -414,22 +413,3 @@ Reply only with find_passage tool calls, one per fact. Do not write the calls, J
         )
 
         return prompt_content
-
-
-    def _parse_response(self, response_text: str) -> Dict[str, Any]:
-        """
-        Parse the AI response into structured data with robust error recovery.
-
-        Uses the consolidated json_parser utility for parsing and validation.
-
-        Args:
-            response_text: Raw text response from AI
-
-        Returns:
-            Parsed dictionary with extracted data
-
-        Raises:
-            json.JSONDecodeError: If response is not valid JSON after all recovery attempts
-        """
-        # Use consolidated utility function
-        return parse_and_validate_extraction(response_text, strict=True)

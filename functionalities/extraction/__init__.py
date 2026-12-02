@@ -27,7 +27,7 @@ Usage:
     # Shared utilities
     from functionalities.extraction.utils.output_saver import save_extraction_output
     from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback
-    from functionalities.extraction.utils.json_parser import parse_and_validate_extraction
+    from functionalities.extraction.utils.json_parser import recover_json_from_response
 """
 
 __version__ = "1.0.0"

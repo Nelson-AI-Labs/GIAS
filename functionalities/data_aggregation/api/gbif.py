@@ -16,7 +16,6 @@ from haystack.tools import Tool
 import json
 import sys
 
-from functionalities.data_aggregation.api.api_data_utils import flatten_nested_fields
 from core.services.locality_blob_splitter import split_locality_blob
 from core.utils.species_name_utils import get_binomial_name, get_author_string
 from core.utils.config_loader import get_contact_email
@@ -419,36 +418,6 @@ def get_core_species_data(species_name: str) -> Dict[str, Any]:
             'author': get_author_string(raw_scientific_name) if raw_scientific_name else ''
         }
     }
-
-# ============================================================================
-# DATA FLATTENING FUNCTION
-# ============================================================================
-
-# GBIF-specific configuration for flattening
-_GBIF_DIRECT_FIELDS = [
-    'species_name', 'habitat', 'distribution_records',
-    'synonyms', 'vernacular_names', 'occurrence_sample',
-    'descriptions', 'media', 'references', 'type_specimens',
-    'children_taxa'
-]
-
-_GBIF_METADATA_MAPPINGS = {
-    'rank': 'taxonomic_rank'  # Rename 'rank' to 'taxonomic_rank'
-}
-
-
-def flatten_gbif_data(gbif_data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Flatten the nested GBIF data structure for better schema matching.
-
-    Uses the shared flatten_nested_fields utility with GBIF-specific configuration.
-    """
-    return flatten_nested_fields(
-        data=gbif_data,
-        direct_fields=_GBIF_DIRECT_FIELDS,
-        nested_keys=['taxonomy', 'metadata'],
-        field_mappings={'metadata': _GBIF_METADATA_MAPPINGS}
-    )
 
 # ============================================================================
 # HAYSTACK COMPONENT FOR PIPELINE INTEGRATION
