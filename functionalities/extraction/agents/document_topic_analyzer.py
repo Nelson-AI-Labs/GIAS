@@ -77,13 +77,13 @@ For each topic listed above, determine relevance based ONLY on the TOC.
 - 0.0-0.2: No relevance - topic not indicated in TOC
 
 **Output Format (JSON only):**
-{{
-  "topic_key": {{
+{
+  "topic_key": {
     "score": 0.85,
     "reasoning": "Section 3.1 'Topic Name' directly covers this"
-  }},
+  },
   ...
-}}
+}
 
 **CRITICAL INSTRUCTIONS:**
 - Return ONLY valid JSON (no text before or after)
@@ -127,10 +127,11 @@ For each topic listed above, determine relevance based ONLY on the TOC.
 
             topic_definitions = self._format_topics_for_prompt(standard_topics, custom_topics)
 
-            prompt = self.prompt_template.format(
-                toc_text=toc_text,
-                topic_definitions=topic_definitions
-            )
+            # Plain replace, not str.format: the template holds a literal JSON
+            # example, and format() would choke on its braces.
+            prompt = (self.prompt_template
+                      .replace("{toc_text}", toc_text)
+                      .replace("{topic_definitions}", topic_definitions))
 
             messages = [ChatMessage.from_user(prompt)]
             result = self.generator.run(messages=messages)

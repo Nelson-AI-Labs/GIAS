@@ -63,20 +63,20 @@ Use ALL available signals to score topics. Keywords and abstract content are str
 Return ONLY valid JSON in this exact format:
 
 ```json
-{{
-  "topic_key_1": {{
+{
+  "topic_key_1": {
     "score": 0.85,
     "reasoning": "Section 3.1 'Morphological Features' directly covers this topic"
-  }},
-  "topic_key_2": {{
+  },
+  "topic_key_2": {
     "score": 0.6,
     "reasoning": "Section 4 'Distribution Patterns' suggests some distribution data"
-  }},
-  "topic_key_3": {{
+  },
+  "topic_key_3": {
     "score": 0.0,
     "reasoning": "No section headings, keywords or abstract content relate to this topic"
-  }}
-}}
+  }
+}
 ```
 
 ---
