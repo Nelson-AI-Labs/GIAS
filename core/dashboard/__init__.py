@@ -28,12 +28,6 @@ from core.dashboard.image_fetchers import (
 # Re-export species data functions for convenience
 from core.dashboard.species_data import (
     get_taxonomic_data,
-    get_distribution_data,
-    get_environmental_data,
-    get_morphological_data,
-    get_physiological_data,
-    get_biological_data,
-    get_conservation_data,
     get_available_databases,
     get_database_url_from_raw_data,
     get_all_database_links_with_species,
@@ -41,6 +35,5 @@ from core.dashboard.species_data import (
     get_species_interactions_data,
     get_impacts_data,
     get_management_data,
-    get_economic_utilisation_data,
     get_detection_monitoring_data,
 )

@@ -9,16 +9,9 @@ State initialization and migration for the research interface.
 import uuid
 import streamlit as st
 from core.dashboard.dashboard_tools import (
-    get_taxonomic_data,
-    get_morphological_data,
-    get_physiological_data,
-    get_distribution_data,
-    get_environmental_data,
-    get_conservation_data,
     get_species_interactions_data,
     get_impacts_data,
     get_management_data,
-    get_economic_utilisation_data,
     get_detection_monitoring_data,
     get_all_database_links_with_species,
     get_available_databases,
@@ -34,16 +27,9 @@ TOPIC_TO_DASHBOARD_CARD = StandardTopicRegistry.get_dashboard_card_mapping()
 # Mapping of data fetch functions to dashboard cards
 # Keys match the dashboard_card values from the topic registry
 FETCHER_MAP = {
-    'taxonomic': get_taxonomic_data,
-    'morphological': get_morphological_data,
-    'physiological': get_physiological_data,
-    'distribution': get_distribution_data,
-    'environmental': get_environmental_data,
-    'conservation': get_conservation_data,
     'species_interactions': get_species_interactions_data,
     'impacts': get_impacts_data,
     'management_biosecurity': get_management_data,
-    'economic_utilisation': get_economic_utilisation_data,
     'detection_monitoring': get_detection_monitoring_data
 }
 
