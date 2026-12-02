@@ -2,7 +2,7 @@
 
 You are analyzing a research document's structure to identify relevant extraction topics.
 
-Your goal is to determine which research topics are covered in this document based ONLY on the provided document information (which may include table of contents, abstract, keywords, and/or section headings).
+Your goal is to determine which research topics are covered in this document based ONLY on the provided document information (abstract, keywords and/or section headings).
 
 ---
 
@@ -26,7 +26,6 @@ For **each topic** listed above, determine its relevance to this document based 
 
 ### What You May Receive:
 
-- **TABLE OF CONTENTS** - Section structure from PDF metadata (most reliable)
 - **ABSTRACT** - Summary of the paper's content and scope
 - **KEYWORDS** - Author-selected terms describing the paper's focus
 - **SECTION HEADINGS** - Headings extracted from the document text
@@ -35,7 +34,7 @@ Use ALL available signals to score topics. Keywords and abstract content are str
 
 ### Scoring Guidelines:
 
-- **0.9-1.0**: Topic is explicitly named in TOC section, keywords, or is a primary focus in the abstract
+- **0.9-1.0**: Topic is explicitly named in a section heading, keywords, or is a primary focus in the abstract
   - Example: Keywords include "morphology" → morphological_traits scores 0.9
 
 - **0.7-0.8**: Strong indication - topic clearly mentioned in abstract or has a dedicated section
@@ -75,7 +74,7 @@ Return ONLY valid JSON in this exact format:
   }},
   "topic_key_3": {{
     "score": 0.0,
-    "reasoning": "No sections in TOC relate to this topic"
+    "reasoning": "No section headings, keywords or abstract content relate to this topic"
   }}
 }}
 ```

@@ -13,7 +13,6 @@ pandas>=2.3.0
 plotly==6.5.2
 requests>=2.32.4
 toml>=0.10.2
-pypdf>=5.1.0
 pymupdf>=1.24.0
 numpy>=1.26.0
 langdetect>=1.0.9

@@ -228,8 +228,7 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
 
 def extract_single_topic(
     topic: str,
-    pdf_bytes: bytes,
-    source_metadata: dict,
+    document: dict,
     species_name: str,
     search_terms: list,
     universal_id: str,
@@ -246,8 +245,7 @@ def extract_single_topic(
 
     Args:
         topic: Topic key to extract
-        pdf_bytes: PDF content
-        source_metadata: Source metadata dict
+        document: The source's prepared document (standard_pipeline.prepare_document)
         species_name: Species name
         search_terms: Search terms used for this source
         universal_id: Universal species ID
@@ -258,13 +256,12 @@ def extract_single_topic(
     Returns:
         Dict with source_title, topic, status, fields_extracted, error, output_file
     """
-    source_title = source_metadata.get('title', 'Untitled')
+    source_title = document['source_metadata'].get('title', 'Untitled')
 
     try:
         if topic in custom_topics:
             result = run_custom_topic_extraction(
-                pdf_bytes=pdf_bytes,
-                source_metadata=source_metadata,
+                document=document,
                 custom_topic=topic,
                 species_name=species_name,
                 search_terms=search_terms,
@@ -276,8 +273,7 @@ def extract_single_topic(
             )
         else:
             result = run_source_extraction_pipeline(
-                pdf_bytes=pdf_bytes,
-                source_metadata=source_metadata,
+                document=document,
                 species_name=species_name,
                 research_topic=topic,
                 search_terms=search_terms,

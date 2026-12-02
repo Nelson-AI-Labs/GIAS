@@ -5,7 +5,7 @@
 Source Extraction Pipeline (SEP)
 
 A Haystack Pipeline for extracting structured data from research PDFs.
-Converts PDF → Markdown → AI Extraction → JSON Output
+prepare_document (once per source: OCR → preprocess) → AI Extraction → JSON Output
 
 Also supports contextual extraction: always-run prompts that capture
 study metadata (geographic location, population details, methodology).
@@ -17,7 +17,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 from haystack import Pipeline, component
-from haystack.components.routers import ConditionalRouter
 
 from core.utils.generator_factory import create_generator, get_agent_config
 
@@ -129,6 +128,31 @@ def _filter_context_fields(
     return kept, removed, n_removed
 
 
+def prepare_document(pdf_bytes: bytes, source_metadata: Dict[str, Any],
+                     progress_callback=None) -> Dict[str, Any]:
+    """Convert and preprocess a PDF once, for every pipeline that reads this source (#90).
+
+    OCR, citation backfill, translation and noise stripping run here a single
+    time, so context extraction, topic analysis and all topics read the same
+    text and the paper is not sent to OCR or translated once per topic.
+
+    Returns:
+        Dict with status ("success" / "failed"), error_message, markdown_text and
+        source_metadata (the input plus backfilled citation and translation info).
+    """
+    converter = PDFToMarkdownConverter()
+    converter.progress_callback = progress_callback
+    converted = converter.run(pdf_bytes=pdf_bytes, source_metadata=source_metadata)
+    if converted["extraction_status"] == "failed":
+        return {"status": "failed", "error_message": converted["error_message"],
+                "markdown_text": "", "source_metadata": dict(source_metadata or {})}
+
+    preprocessor = MarkdownPreprocessor()
+    preprocessor.progress_callback = progress_callback
+    prepared = preprocessor.run(markdown_text=converted["markdown_text"], source_metadata=source_metadata)
+    return {"status": "success", "error_message": None, **prepared}
+
+
 def create_source_extraction_pipeline(
     generator: Any,
     verification_generator: Any,
@@ -136,24 +160,13 @@ def create_source_extraction_pipeline(
 ) -> Pipeline:
     """Build the topic Source Extraction Pipeline as a Haystack graph.
 
-    Flow: pdf_converter → pdf_router → preprocess → extraction_agent
-          → verification_agent → output_saver
-
-    pdf_router routes the "markdown_failed" branch to a dead end on PDF-conversion
-    failure, so no downstream component runs. Extraction-failed and no_data cases
+    Flow: extraction_agent → verification_agent → output_saver, on a document
+    already prepared by prepare_document. Extraction-failed and no_data cases
     still traverse the graph (cheaply) and are resolved by the caller from the
     component outputs it collects via include_outputs_from.
     """
     pipeline = Pipeline()
 
-    pipeline.add_component("pdf_converter", PDFToMarkdownConverter())
-    pipeline.add_component("pdf_router", ConditionalRouter(routes=[
-        {"condition": "{{ status != 'failed' }}", "output": "{{ markdown }}",
-         "output_name": "markdown_ok", "output_type": str},
-        {"condition": "{{ status == 'failed' }}", "output": "{{ markdown }}",
-         "output_name": "markdown_failed", "output_type": str},
-    ]))
-    pipeline.add_component("preprocess", MarkdownPreprocessor())
     # bm25_alpha=0.60: topic queries are descriptive paraphrases (not verbatim text),
     # so semantic scoring needs real weight to anchor them.
     pipeline.add_component("extraction_agent", DataExtractionAgent(
@@ -162,12 +175,6 @@ def create_source_extraction_pipeline(
                            ExtractionVerificationAgent(generator=verification_generator))
     pipeline.add_component("output_saver", OutputSaver())
 
-    pipeline.connect("pdf_converter.markdown_text", "pdf_router.markdown")
-    pipeline.connect("pdf_converter.extraction_status", "pdf_router.status")
-    pipeline.connect("pdf_router.markdown_ok", "preprocess.markdown_text")
-    pipeline.connect("preprocess.markdown_text", "extraction_agent.markdown_text")
-    pipeline.connect("preprocess.markdown_text", "verification_agent.source_text")
-    pipeline.connect("preprocess.source_metadata", "output_saver.source_metadata")
     pipeline.connect("extraction_agent.extracted_data", "verification_agent.extracted_data")
     pipeline.connect("verification_agent.verified_data", "output_saver.verified_data")
 
@@ -175,8 +182,7 @@ def create_source_extraction_pipeline(
 
 
 def run_source_extraction_pipeline(
-    pdf_bytes: bytes,
-    source_metadata: Dict[str, Any],
+    document: Dict[str, Any],
     species_name: str,
     research_topic: str,
     search_terms: list,
@@ -188,11 +194,10 @@ def run_source_extraction_pipeline(
     progress_callback=None
 ) -> Dict[str, Any]:
     """
-    Run the source extraction pipeline on a single PDF source.
+    Run the source extraction pipeline on a single prepared source.
 
     Args:
-        pdf_bytes: Binary PDF content
-        source_metadata: Dict with 'url', 'title', 'domain', 'id'
+        document: Output of prepare_document (markdown + source metadata)
         species_name: Name of the species
         research_topic: Research topic (e.g., "biological characteristics")
         search_terms: List of search terms used to find this source
@@ -211,6 +216,17 @@ def run_source_extraction_pipeline(
             - error_message: Error description if failed, None for success/no_data
             - fields_extracted: Number of verified fields extracted
     """
+    if document["status"] == "failed":
+        return {
+            "extraction_status": "failed",
+            "extracted_data": {},
+            "output_filepath": None,
+            "error_message": f"PDF conversion failed: {document['error_message']}",
+            "fields_extracted": 0
+        }
+    source_metadata = document["source_metadata"]
+    markdown_text = document["markdown_text"]
+
     try:
         # Use provided session_id (captured on main thread by caller) or fall back to current context
         if session_id is None:
@@ -225,7 +241,7 @@ def run_source_extraction_pipeline(
 
         # Each stage emits its own progress label as it runs.
         if progress_callback:
-            for name in ("pdf_converter", "preprocess", "extraction_agent", "verification_agent"):
+            for name in ("extraction_agent", "verification_agent"):
                 pipeline.get_component(name).progress_callback = progress_callback
 
         source_id = source_metadata.get('id', 'unknown')
@@ -233,9 +249,8 @@ def run_source_extraction_pipeline(
 
         result = pipeline.run(
             {
-                "pdf_converter": {"pdf_bytes": pdf_bytes, "source_metadata": source_metadata},
-                "preprocess": {"source_metadata": source_metadata},
                 "extraction_agent": {
+                    "markdown_text": markdown_text,
                     "species_name": species_name,
                     "research_topic": research_topic,
                     "search_terms": search_terms,
@@ -244,6 +259,7 @@ def run_source_extraction_pipeline(
                     "synonym_list": synonym_list,
                 },
                 "verification_agent": {
+                    "source_text": markdown_text,
                     "species_name": species_name,
                     "research_topic": research_topic,
                     "universal_id": universal_id,
@@ -254,6 +270,7 @@ def run_source_extraction_pipeline(
                     "synonym_list": synonym_list,
                 },
                 "output_saver": {
+                    "source_metadata": source_metadata,
                     "universal_id": universal_id,
                     "source_id": source_id,
                     "research_topic": research_topic,
@@ -263,24 +280,11 @@ def run_source_extraction_pipeline(
                     "save_output": save_output,
                 },
             },
-            include_outputs_from={
-                "pdf_converter", "preprocess", "extraction_agent",
-                "verification_agent", "output_saver",
-            },
+            include_outputs_from={"extraction_agent", "verification_agent", "output_saver"},
         )
 
         # Map the collected component outputs to the return dict, applying the
-        # short-circuit order: PDF failure, then extraction failure, then no_data.
-        pdf_out = result.get("pdf_converter", {})
-        if pdf_out.get("extraction_status") == "failed":
-            return {
-                "extraction_status": "failed",
-                "extracted_data": {},
-                "output_filepath": None,
-                "error_message": f"PDF conversion failed: {pdf_out.get('error_message', 'Unknown PDF error')}",
-                "fields_extracted": 0
-            }
-
+        # short-circuit order: extraction failure, then no_data.
         extr = result.get("extraction_agent", {})
         # A real failure (API error) carries an error_message + error_type.
         if extr.get("extraction_status") == "failed":
@@ -316,19 +320,15 @@ def run_source_extraction_pipeline(
                   f"{halluc} hallucination(s), {wrong_sp} wrong-species")
             print(f"Kept {fields_count} verified field(s)")
 
-        # Translation info comes from the (possibly updated) metadata the preprocess
-        # component emitted.
-        prep_meta = result.get("preprocess", {}).get("source_metadata", {})
-
         return {
             "extraction_status": "success",
             "extracted_data": verified_data,
             "output_filepath": result.get("output_saver", {}).get("output_filepath"),
             "error_message": None,
             "fields_extracted": fields_count,
-            "translated_from": prep_meta.get("translated_from"),
-            "translation_note": prep_meta.get("translation_note"),
-            "translation_failed": prep_meta.get("translation_failed", False)
+            "translated_from": source_metadata.get("translated_from"),
+            "translation_note": source_metadata.get("translation_note"),
+            "translation_failed": source_metadata.get("translation_failed", False)
         }
 
     except Exception as e:
@@ -403,20 +403,12 @@ class ContextProcessor:
 def create_context_extraction_pipeline(generator: Any) -> Pipeline:
     """Build the context (paper_summary) extraction pipeline as a Haystack graph.
 
-    Flow: pdf_converter → pdf_router → preprocess → extraction_agent →
-    context_processor. The terminal ContextProcessor applies a local structural
+    Flow: extraction_agent → context_processor, on a document already prepared
+    by prepare_document. The terminal ContextProcessor applies a local structural
     filter and saves, in place of the topic path's LLM verifier.
     """
     pipeline = Pipeline()
 
-    pipeline.add_component("pdf_converter", PDFToMarkdownConverter())
-    pipeline.add_component("pdf_router", ConditionalRouter(routes=[
-        {"condition": "{{ status != 'failed' }}", "output": "{{ markdown }}",
-         "output_name": "markdown_ok", "output_type": str},
-        {"condition": "{{ status == 'failed' }}", "output": "{{ markdown }}",
-         "output_name": "markdown_failed", "output_type": str},
-    ]))
-    pipeline.add_component("preprocess", MarkdownPreprocessor())
     # coverage_check=False: the schema is fixed (7 named fields), so a second open-ended
     # pass only generates hallucinated field names.
     # bm25_alpha=0.50: context fields are terse metadata with zero BM25 token overlap.
@@ -424,11 +416,6 @@ def create_context_extraction_pipeline(generator: Any) -> Pipeline:
         generator=generator, coverage_check=False, bm25_alpha=0.50))
     pipeline.add_component("context_processor", ContextProcessor())
 
-    pipeline.connect("pdf_converter.markdown_text", "pdf_router.markdown")
-    pipeline.connect("pdf_converter.extraction_status", "pdf_router.status")
-    pipeline.connect("pdf_router.markdown_ok", "preprocess.markdown_text")
-    pipeline.connect("preprocess.markdown_text", "extraction_agent.markdown_text")
-    pipeline.connect("preprocess.source_metadata", "context_processor.source_metadata")
     pipeline.connect("extraction_agent.extracted_data", "context_processor.extracted_data")
     pipeline.connect("extraction_agent.extraction_status", "context_processor.extraction_status")
 
@@ -436,8 +423,7 @@ def create_context_extraction_pipeline(generator: Any) -> Pipeline:
 
 
 def run_context_extraction_for_source(
-    pdf_bytes: bytes,
-    source_metadata: Dict[str, Any],
+    document: Dict[str, Any],
     species_name: str,
     universal_id: str,
     save_output: bool = True,
@@ -452,8 +438,7 @@ def run_context_extraction_for_source(
     topic-specific extractions.
 
     Args:
-        pdf_bytes: Binary PDF content
-        source_metadata: Dict with 'url', 'title', 'domain', 'id'
+        document: Output of prepare_document (markdown + source metadata)
         species_name: Name of the species
         universal_id: Universal ID for the species (for file organization)
         save_output: Whether to save extracted data to file
@@ -466,7 +451,16 @@ def run_context_extraction_for_source(
             - context_keys_extracted: List of context keys that produced data
             - total_context_fields: Total number of fields extracted across all contexts
     """
+    if document["status"] == "failed":
+        return {
+            "context_status": "failed",
+            "context_results": {},
+            "context_keys_extracted": [],
+            "total_context_fields": 0,
+            "error_message": f"PDF conversion failed: {document['error_message']}",
+        }
     context_keys = ContextPromptRegistry.get_all_context_keys()
+    source_metadata = document["source_metadata"]
     source_id = source_metadata.get('id', 'unknown')
 
     # Use provided session_id (captured on main thread by caller) or fall back to current context
@@ -479,19 +473,14 @@ def run_context_extraction_for_source(
     context_results: Dict[str, Any] = {}
     context_keys_extracted: List[str] = []
     total_fields = 0
-    translation_meta: Dict[str, Any] = {}
 
-    # Each key runs the full pipeline, including PDF conversion and preprocess. With
-    # more than one key this re-parses the PDF per key; hoist conversion/preprocess
-    # out of the loop if the context-key set grows.
     for context_key in context_keys:
         print(f"[Context] Extracting {context_key} from source '{source_id}'...")
         try:
             result = pipeline.run(
                 {
-                    "pdf_converter": {"pdf_bytes": pdf_bytes, "source_metadata": source_metadata},
-                    "preprocess": {"source_metadata": source_metadata},
                     "extraction_agent": {
+                        "markdown_text": document["markdown_text"],
                         "species_name": species_name,
                         "research_topic": context_key,
                         "search_terms": [],  # context prompts don't use search terms
@@ -499,6 +488,7 @@ def run_context_extraction_for_source(
                         "session_id": session_id,
                     },
                     "context_processor": {
+                        "source_metadata": source_metadata,
                         "context_key": context_key,
                         "universal_id": universal_id,
                         "source_id": source_id,
@@ -507,9 +497,7 @@ def run_context_extraction_for_source(
                         "save_output": save_output,
                     },
                 },
-                include_outputs_from={
-                    "pdf_converter", "preprocess", "extraction_agent", "context_processor",
-                },
+                include_outputs_from={"extraction_agent", "context_processor"},
             )
         except Exception as e:
             print(f"[Context] {context_key}: Failed with error: {e}")
@@ -520,26 +508,6 @@ def run_context_extraction_for_source(
                 "error_message": str(e),
             }
             continue
-
-        # PDF failure aborts the whole source, not just this key.
-        pdf_out = result.get("pdf_converter", {})
-        if pdf_out.get("extraction_status") == "failed":
-            return {
-                "context_status": "failed",
-                "context_results": {},
-                "context_keys_extracted": [],
-                "total_context_fields": 0,
-                "error_message": f"PDF conversion failed: {pdf_out.get('error_message', 'Unknown PDF error')}",
-            }
-
-        # Capture translation info from the (possibly updated) preprocess metadata.
-        prep_meta = result.get("preprocess", {}).get("source_metadata", {})
-        if prep_meta.get("translated_from") and not translation_meta:
-            translation_meta = {
-                "translated_from": prep_meta["translated_from"],
-                "translation_failed": prep_meta.get("translation_failed", False),
-                "translation_note": prep_meta.get("translation_note", ""),
-            }
 
         extr = result.get("extraction_agent", {})
         extraction_status = extr.get("extraction_status", "failed")
@@ -591,46 +559,11 @@ def run_context_extraction_for_source(
     }
 
     # Surface translation info at the top level so callers can show a banner.
-    if translation_meta:
-        result.update(translation_meta)
+    if source_metadata.get("translated_from"):
+        result.update({
+            "translated_from": source_metadata["translated_from"],
+            "translation_failed": source_metadata.get("translation_failed", False),
+            "translation_note": source_metadata.get("translation_note", ""),
+        })
 
     return result
-
-
-# Convenience function for batch processing
-def run_batch_extraction(
-    sources: list,
-    species_name: str,
-    universal_id: str
-) -> Dict[str, Any]:
-    """
-    Run extraction on multiple sources.
-
-    Args:
-        sources: List of dicts with pdf_bytes, metadata, topics, search_terms
-        species_name: Species name
-        universal_id: Universal species ID
-
-    Returns:
-        Dict with results per source
-    """
-    results = {}
-
-    for source in sources:
-        source_id = source['metadata']['id']
-        results[source_id] = {}
-
-        # Extract for each topic assigned to this source
-        for topic in source.get('topics', []):
-            result = run_source_extraction_pipeline(
-                pdf_bytes=source['pdf_bytes'],
-                source_metadata=source['metadata'],
-                species_name=species_name,
-                research_topic=topic,
-                search_terms=source.get('search_terms', []),
-                universal_id=universal_id,
-                save_output=True
-            )
-            results[source_id][topic] = result
-
-    return results

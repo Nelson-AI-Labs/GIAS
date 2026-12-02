@@ -33,7 +33,7 @@ def _load_custom_topics(research_state: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def analyze_single_source(
-    source: Dict[str, Any],
+    document: Dict[str, Any],
     research_state: Dict[str, Any],
     generator: Optional[Any] = None
 ) -> Dict[str, Any]:
@@ -41,7 +41,7 @@ def analyze_single_source(
     Analyze a single source document for topic suggestions.
 
     Args:
-        source: Source dict with uploaded PDF
+        document: The source's prepared document (standard_pipeline.prepare_document)
         research_state: Research state dict (for custom topics)
         generator: Optional pre-built Mistral generator
 
@@ -52,22 +52,21 @@ def analyze_single_source(
     from functionalities.extraction.agents.document_topic_analyzer import DocumentTopicAnalyzer
     from core.registries.topic_registry import StandardTopicRegistry
 
-    pdf_bytes = source.get('uploaded_pdf')
-    if not pdf_bytes:
+    if document['status'] == 'failed':
         return {
             'has_structure': False,
             'suggestions': {},
             'status': 'failed',
-            'error_message': 'No PDF uploaded'
+            'error_message': document['error_message']
         }
 
-    toc_text = get_document_structure(pdf_bytes)
+    toc_text = get_document_structure(document['markdown_text'])
     if not toc_text:
         return {
             'has_structure': False,
             'suggestions': {},
             'status': 'failed',
-            'error_message': 'No document structure found (no TOC, abstract, or keywords)'
+            'error_message': 'No document structure found (no abstract, keywords or section headings)'
         }
 
     if generator is None:

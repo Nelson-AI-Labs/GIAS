@@ -21,7 +21,7 @@ from frontend.pages.research.extraction_process import (
     extract_single_topic,
 )
 from frontend.pages.research.topic_suggestion import analyze_single_source
-from functionalities.extraction.pipelines.standard_pipeline import run_context_extraction_for_source
+from functionalities.extraction.pipelines.standard_pipeline import prepare_document, run_context_extraction_for_source
 from core.utils.session_context import get_session_id
 from functionalities.extraction.merge_engine import merge_extracted_data_dict
 from core.cache_layer.categorized_data_helpers import load_categorized_data_by_id, save_categorized_data_by_id
@@ -397,6 +397,7 @@ def _render_pdf_upload_section(source: dict):
             source['pdf_filename'] = None
             source.pop('_pdf_fetch_status', None)
             source.pop('_pdf_fetch_error', None)
+            source.pop('document', None)
             source.pop('context_results', None)
             source.pop('suggested_topics_analysis', None)
             source.pop('pre_analysis_topics', None)
@@ -684,14 +685,28 @@ def _submit_study_analysis(source: dict, source_key: str, research_state: dict):
     )
 
 
+def _prepared_document(source, source_metadata, progress_callback=None):
+    """The source's PDF converted and preprocessed once, reused by every pipeline (#90).
+
+    Stored on the source (and with it in the workspace snapshot), so later topic
+    extractions do not send the paper to OCR or translation again. A failed
+    preparation is retried on the next call.
+    """
+    document = source.get('document')
+    if not document or document['status'] != 'success':
+        document = prepare_document(source['uploaded_pdf'], source_metadata, progress_callback)
+        source['document'] = document
+    return document
+
+
 def _bg_analysis_worker(source, source_metadata, species_name, universal_id,
                         extracted_data_dir, research_state, session_id):
     try:
+        document = _prepared_document(source, source_metadata)
         with ThreadPoolExecutor(max_workers=2) as inner:
             context_future = inner.submit(
                 run_context_extraction_for_source,
-                pdf_bytes=source['uploaded_pdf'],
-                source_metadata=source_metadata,
+                document=document,
                 species_name=species_name,
                 universal_id=universal_id,
                 save_output=True,
@@ -699,7 +714,7 @@ def _bg_analysis_worker(source, source_metadata, species_name, universal_id,
                 session_id=session_id
             )
             suggestion_future = inner.submit(
-                analyze_single_source, source, research_state)
+                analyze_single_source, document, research_state)
 
             try:
                 context_result = context_future.result()
@@ -786,8 +801,7 @@ def _render_topic_extraction_button(source: dict, source_key: str):
 def _run_context_inline(source, source_metadata, species_name, universal_id, extracted_data_dir, session_id):
     try:
         context_result = run_context_extraction_for_source(
-            pdf_bytes=source['uploaded_pdf'],
-            source_metadata=source_metadata,
+            document=_prepared_document(source, source_metadata),
             species_name=species_name,
             universal_id=universal_id,
             save_output=True,
@@ -864,7 +878,10 @@ def _submit_topic_extraction(source: dict, source_key: str, topics: list):
     source['_extraction_status'] = 'running'
     source['_extraction_total'] = len(ready_topics)
     source['_progress_steps'] = []
-    source['_progress_total'] = 2 + 2 * len(ready_topics)
+    # 2 steps per topic (extract, verify) + 2 for preparing the PDF, unless the
+    # study analysis already prepared it.
+    document_ready = (source.get('document') or {}).get('status') == 'success'
+    source['_progress_total'] = (0 if document_ready else 2) + 2 * len(ready_topics)
 
     _EXECUTOR.submit(
         _bg_extraction_worker,
@@ -890,6 +907,7 @@ def _bg_extraction_worker(source, topics, species_name, universal_id,
         def _step(label):
             source['_progress_steps'].append(label)
 
+        document = _prepared_document(source, source_metadata, progress_callback=_step)
         if 'context_results' not in source:
             _run_context_inline(source, source_metadata, species_name,
                                 universal_id, extracted_data_dir, session_id)
@@ -899,8 +917,7 @@ def _bg_extraction_worker(source, topics, species_name, universal_id,
                 inner.submit(
                     extract_single_topic,
                     topic=topic,
-                    pdf_bytes=source['uploaded_pdf'],
-                    source_metadata=source_metadata,
+                    document=document,
                     species_name=species_name,
                     search_terms=source.get('search_terms_used', []),
                     universal_id=universal_id,
