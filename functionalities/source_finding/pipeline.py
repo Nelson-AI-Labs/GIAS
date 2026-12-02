@@ -55,18 +55,32 @@ logger = logging.getLogger(__name__)
 # One topic makes ~11 search terms x 4-5 APIs calls; run them concurrently.
 # Per-API caps stay under each service's published limit (checked 2026-12-02):
 # Semantic Scholar 1 req/s with a key, Europe PMC 10/s, OpenAlex 10/s without
-# a key, DOAJ 2/s. Tests set _SEARCH_WORKERS = 1 while recording (vcrpy).
+# a key (in practice bursts of 3+ get 429), DOAJ 2/s. Tests set _SEARCH_WORKERS = 1 while recording (vcrpy).
 _SEARCH_WORKERS = 8
 _API_SLOTS = {
     "semantic_scholar": threading.Semaphore(3),  # starts still >= 1 s apart
     "europe_pmc": threading.Semaphore(3),
-    "openalex": threading.Semaphore(3),
+    "openalex": threading.Semaphore(2),  # 3 at once drew burst 429s (2026-12-02)
     "doaj": threading.Semaphore(2),
     "google_scholar": threading.Semaphore(1),
 }
-_S2_MIN_INTERVAL_S = 1.0
-_s2_last_start = [0.0]
-_s2_start_lock = threading.Lock()
+# Minimum gap between call starts, per API (rate per second, not open calls).
+# OpenAlex without an API key: ~1 req/s per IP in practice (0.3 s apart got half
+# refused, 1.1 s apart none; probed 2026-12-02).
+_MIN_INTERVAL_S = {"semantic_scholar": 1.0, "openalex": 1.1}
+_last_start = {api: 0.0 for api in _MIN_INTERVAL_S}
+_start_locks = {api: threading.Lock() for api in _MIN_INTERVAL_S}
+
+
+def _wait_for_start_slot(api: str) -> None:
+    """Space call starts for APIs with a per-second limit."""
+    if api not in _MIN_INTERVAL_S:
+        return
+    with _start_locks[api]:
+        wait = _MIN_INTERVAL_S[api] - (time.monotonic() - _last_start[api])
+        if wait > 0:
+            time.sleep(wait)
+        _last_start[api] = time.monotonic()
 
 # Google Scholar: capped at the first 2 search terms per run to protect the
 # SerpAPI free quota (100 credits/month).
@@ -81,13 +95,9 @@ def _search_one_api(api: str, search_term: str, species_name: str,
     year_min, year_max = filters.get("year_min"), filters.get("year_max")
     include_grey = filters.get("include_grey_literature", True)
     with _API_SLOTS[api]:
+        _wait_for_start_slot(api)
         try:
             if api == "semantic_scholar":
-                with _s2_start_lock:  # 1 request per second, however many are open
-                    wait = _S2_MIN_INTERVAL_S - (time.monotonic() - _s2_last_start[0])
-                    if wait > 0:
-                        time.sleep(wait)
-                    _s2_last_start[0] = time.monotonic()
                 data = semantic_scholar_search_json(
                     query=full_query, research_topic=research_topic, year_min=year_min,
                     year_max=year_max, include_grey=include_grey, limit=10)

@@ -9,8 +9,9 @@ Shared HTTP client for external APIs: retries with backoff (#27).
 
 Drop-in for requests.get / requests.post. Rate limits (429) and server errors
 (5xx) are retried up to MAX_RETRIES times, waiting 1 s, 2 s, 4 s, or what the
-server's Retry-After header asks (seconds or HTTP date), capped at
-MAX_RETRY_AFTER_S so one slow server cannot hang a search. After the last try
+server's Retry-After header asks (seconds or HTTP date). A Retry-After longer
+than MAX_RETRY_AFTER_S is not waited for: the response is returned at once, so
+one rate-limited server cannot hang a search. After the last try
 the final response is returned unchanged, so callers' raise_for_status() and
 status checks behave as before.
 
@@ -22,6 +23,7 @@ import threading
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import MaxRetryError, ResponseError
 from urllib3.util.retry import Retry
 
 MAX_RETRIES = 3
@@ -31,11 +33,23 @@ RETRY_STATUSES = (429, 500, 502, 503, 504)
 
 
 class _CappedRetry(Retry):
-    """Retry that honours Retry-After but never waits longer than MAX_RETRY_AFTER_S."""
+    """Retry that honours a short Retry-After and gives up at once on a long one.
+
+    A server asking for more than MAX_RETRY_AFTER_S (OpenAlex answers a burst
+    429 with "retry in ~4 hours", its daily reset) will not say yes sooner;
+    waiting the capped time three times only stalled a search ~90 s per call.
+    """
 
     def get_retry_after(self, response):
         seconds = super().get_retry_after(response)
         return None if seconds is None else min(seconds, MAX_RETRY_AFTER_S)
+
+    def increment(self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None):
+        asked = Retry.get_retry_after(self, response) if response is not None else None
+        if asked is not None and asked > MAX_RETRY_AFTER_S:
+            # urllib3 hands the response back because raise_on_status=False.
+            raise MaxRetryError(_pool, url, ResponseError(f"Retry-After {asked:.0f}s is too long"))
+        return super().increment(method, url, response, error, _pool, _stacktrace)
 
 
 def _retry_policy() -> Retry:
