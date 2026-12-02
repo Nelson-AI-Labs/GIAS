@@ -55,12 +55,10 @@ def get_taxonomic_data(species_name: str, universal_id: Optional[str] = None) ->
     # Then merge them and detect conflicts across ALL sources
 
     for field in ['kingdom', 'phylum', 'class', 'order', 'family', 'genus']:
-        print(f"\n   Processing rank: {field}")
         rank_values = {}
 
         # Step 1: Collect values from individual fields (if present)
         if field in tax_identity:
-            print(f"     Found individual field data for '{field}'")
             individual_field_data = tax_identity[field]
 
             if isinstance(individual_field_data, list):
@@ -81,7 +79,6 @@ def get_taxonomic_data(species_name: str, universal_id: Optional[str] = None) ->
                                 'sources': []
                             }
                         rank_values[normalized_key]['sources'].append(source)
-                        print(f"       Individual field - Source {source}: {field} = {value}")
 
         # Step 2: Collect values from taxonomy dict (if present)
         if 'taxonomy' in tax_identity:
@@ -110,14 +107,9 @@ def get_taxonomic_data(species_name: str, universal_id: Optional[str] = None) ->
                             'sources': []
                         }
                     rank_values[normalized_key]['sources'].append(source)
-                    print(f"       Taxonomy dict - Source {source}: {field} = {value}")
 
         # Step 3: Analyze collected values and detect conflicts
         if rank_values:
-            print(f"     Total unique values found: {len(rank_values)}")
-            for norm_key, info in rank_values.items():
-                print(f"       - {info['original_value']} (from {', '.join(info['sources'])})")
-
             # Check if there's a conflict (multiple unique values)
             if len(rank_values) > 1:
                 # Conflict detected! Store it
@@ -125,15 +117,10 @@ def get_taxonomic_data(species_name: str, universal_id: Optional[str] = None) ->
                     {'value': info['original_value'], 'sources': info['sources']}
                     for info in rank_values.values()
                 ]
-                print(f"     CONFLICT DETECTED for {field}!")
-                print(f"     Stored {len(rank_values)} conflicting values in data['conflicts']['{field}']")
 
             # Set primary value (most common, or first if tied)
             primary = max(rank_values.values(), key=lambda x: len(x['sources']))
             data[field] = primary['original_value']
-            print(f"     Primary value set: {primary['original_value']} ({len(primary['sources'])} sources)")
-        else:
-            print(f"     No values found for {field}")
 
     # Extract other taxonomic fields with multi-source support
     for field in ['species_name', 'authority', 'taxonomic_rank', 'taxonomic_status']:
