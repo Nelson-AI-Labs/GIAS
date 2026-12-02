@@ -112,13 +112,9 @@ class CacheManager:
         return path
 
 
-# Global singleton instance
-_cache_manager = None
-
-
 def get_cache_manager(session_id: Optional[str] = None) -> CacheManager:
     """
-    Get the global cache manager instance.
+    Get a cache manager for the given (or current) session.
 
     Args:
         session_id: Optional session ID. If None, uses current session.
@@ -126,12 +122,9 @@ def get_cache_manager(session_id: Optional[str] = None) -> CacheManager:
     Returns:
         CacheManager instance
     """
-    global _cache_manager
-
-    # Always create new instance to ensure fresh session ID
-    # (session might change between calls in Streamlit)
-    _cache_manager = CacheManager(session_id)
-    return _cache_manager
+    # New instance per call: the session can change between calls in Streamlit,
+    # so a shared instance would hand one user another user's paths.
+    return CacheManager(session_id)
 
 
 # Convenience functions for direct access
