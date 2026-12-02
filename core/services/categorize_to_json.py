@@ -154,7 +154,7 @@ class JSONCategorizationService:
             categorized_dir = self.cache_manager.categorized_data_dir()
             output_path = os.path.join(categorized_dir, f"{universal_id}_categorized.json")
             write_json_atomic(output_path, empty_output)
-            return {"categorized_path": output_path, "categorization_status": "no_data"}
+            return output_path
 
         # Process each source
         for source in available_sources:
