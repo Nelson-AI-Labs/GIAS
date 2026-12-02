@@ -74,10 +74,16 @@ def fetch_silhouette(
     png_path = cache / f"{safe}.png"
     meta_path = cache / f"{safe}.json"
 
-    # Cache hit
+    # Cache hit. A sidecar left half-written by a killed process must not fail
+    # the whole report: drop both files and fetch again.
     if png_path.exists() and meta_path.exists():
-        meta = json.loads(meta_path.read_text())
-        return {"path": str(png_path), **meta}
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            return {"path": str(png_path), **meta}
+        except (ValueError, TypeError, OSError) as e:
+            logger.warning("Corrupt PhyloPic cache for %r, refetching: %s", scientific_name, e)
+            png_path.unlink(missing_ok=True)
+            meta_path.unlink(missing_ok=True)
 
     try:
         build = requests.get(f"{_API}/", timeout=_TIMEOUT).json().get("build")
