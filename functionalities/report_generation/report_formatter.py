@@ -133,15 +133,8 @@ class ReportDataBuilder:
 
         # ── Invasion Stage ───────────────────────────────────────────────
         countries_raw = _best_fact('distribution_and_status', 'present_in_countries')
-        if countries_raw and isinstance(countries_raw, str):
-            country_count = len(countries_raw.split())
-            if country_count > 10:
-                stage = f"Established ({country_count} countries/territories)"
-            elif country_count > 3:
-                stage = f"Spreading ({country_count} countries/territories)"
-            else:
-                stage = f"Detected ({country_count} countries/territories)"
-        elif isinstance(countries_raw, list):
+        # EASIN (the only source of this field) always sends a list.
+        if isinstance(countries_raw, list):
             country_count = len(countries_raw)
             stage = f"{'Established' if country_count > 10 else 'Spreading' if country_count > 3 else 'Detected'} ({country_count} countries/territories)"
         else:
