@@ -452,7 +452,9 @@ def run_context_extraction_for_source(
 
     Returns:
         Dict containing:
-            - context_status: "success" if at least one context extracted, "failed" if all failed
+            - context_status: "success" if at least one context extracted, "failed" if
+              any context errored and none extracted, "no_data" if nothing errored but
+              nothing was found (e.g. a paper about another species, #103)
             - context_results: Dict keyed by context_key with extraction results
             - context_keys_extracted: List of context keys that produced data
             - total_context_fields: Total number of fields extracted across all contexts
@@ -555,7 +557,12 @@ def run_context_extraction_for_source(
 
         print(f"[Context] {context_key}: Extracted {fields_count} verified field(s)")
 
-    overall_status = "success" if context_keys_extracted else "failed"
+    if context_keys_extracted:
+        overall_status = "success"
+    elif any(r["extraction_status"] == "failed" for r in context_results.values()):
+        overall_status = "failed"
+    else:
+        overall_status = "no_data"
 
     result = {
         "context_status": overall_status,
