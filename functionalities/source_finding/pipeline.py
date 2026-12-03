@@ -18,9 +18,9 @@ import logging
 import threading
 import time
 import warnings
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 
 # Haystack imports
 from haystack import component, Pipeline
@@ -56,15 +56,27 @@ logger = logging.getLogger(__name__)
 # One topic makes ~11 search terms x 4-5 APIs calls; run them concurrently.
 # Per-API caps stay under each service's published limit (checked 2026-12-02):
 # Semantic Scholar 1 req/s with a key, Europe PMC 10/s, OpenAlex 10/s without
-# a key (in practice bursts of 3+ get 429), DOAJ 2/s. Tests set _SEARCH_WORKERS = 1 while recording (vcrpy).
-_SEARCH_WORKERS = 8
-_API_SLOTS = {
-    "semantic_scholar": threading.Semaphore(3),  # starts still >= 1 s apart
-    "europe_pmc": threading.Semaphore(3),
-    "openalex": threading.Semaphore(2),  # 3 at once drew burst 429s (2026-12-02)
-    "doaj": threading.Semaphore(2),
-    "google_scholar": threading.Semaphore(1),
+# a key (in practice bursts of 3+ get 429), DOAJ 2/s.
+# Each API gets its own thread pool of this size (#104): with one shared pool,
+# queued calls to a slow API held threads the other APIs needed.
+_API_CONCURRENCY = {
+    "semantic_scholar": 3,  # starts still >= 1 s apart
+    "europe_pmc": 3,
+    "openalex": 2,  # 3 at once drew burst 429s (2026-12-02)
+    "doaj": 2,
+    "google_scholar": 1,
 }
+# The semaphores also cap concurrent pipeline runs (e.g. several topics or users).
+_API_SLOTS = {api: threading.Semaphore(n) for api, n in _API_CONCURRENCY.items()}
+# Seconds from the start of a search after which an API's unfinished calls are
+# dropped and the calls that finished are used (#104). Europe PMC calls took
+# 11-55 s on 2026-12-03 (server-side: a trivial query took 68 s) and held up
+# every topic. Running calls cannot be stopped; they end on their own HTTP
+# timeout and their results are discarded.
+_API_DEADLINE_S = {"europe_pmc": 20.0}
+# Relevance batches run one at a time, so overlapping APIs do not multiply the
+# concurrent Mistral calls (relevance_filter._SCORE_WORKERS per batch).
+_SCORING = threading.Lock()
 # Minimum gap between call starts, per API (rate per second, not open calls).
 # OpenAlex without an API key: ~1 req/s per IP in practice (0.3 s apart got half
 # refused, 1.1 s apart none; probed 2026-12-02).
@@ -146,11 +158,19 @@ class SearchExecutorComponent:
 
     Results are deduplicated by DOI; papers found by multiple APIs have their
     source_api field merged into a list (e.g. ["semantic_scholar", "openalex"]).
+
+    Each API is searched, filtered, relevance-scored and capped on its own, so
+    one slow API does not hold back the others. Set ``on_api_results`` to
+    ``callback(api, results)`` to get each API's final results as soon as they
+    are ready (#104); it is called from a worker thread, once per API that ran,
+    with results before cross-API deduplication.
     """
 
     def __init__(self, enable_caching: bool = True):
         """`enable_caching` toggles reuse of previously discovered sources across runs."""
         self.enable_caching = enable_caching
+        # Optional callback(api, results), set before pipeline.run() (#104).
+        self.on_api_results: Optional[Callable[[str, List[Dict[str, Any]]], None]] = None
 
     # ------------------------------------------------------------------
     # Output type signature
@@ -183,134 +203,34 @@ class SearchExecutorComponent:
         """
         filters = search_filters or {}
 
-        ss_results: List[Dict[str, Any]] = []
-        pmc_results: List[Dict[str, Any]] = []
-        tv_results: List[Dict[str, Any]] = []
-        oa_results: List[Dict[str, Any]] = []
-        doaj_results: List[Dict[str, Any]] = []
-        gs_results: List[Dict[str, Any]] = []
-
         # Resolve topic priority tier for DOAJ guard (management-core only)
         topic_def = StandardTopicRegistry.get_topic(research_topic)
         is_management_core = topic_def and getattr(topic_def, "priority_tier", "") == "management_core"
 
-        # Google Scholar: always runs, capped at first 2 search terms per run
-        # to protect the SerpAPI free quota (100 credits/month).
-
-        # Every (API, search term) call runs concurrently; per-API caps keep each
-        # service within its published rate limit (#95).
-        calls = []
-        for i, search_term in enumerate(search_terms):
-            calls += [("semantic_scholar", search_term), ("europe_pmc", search_term), ("openalex", search_term)]
-            if is_management_core:
-                calls.append(("doaj", search_term))
-            if i < _GS_TERM_CAP:
-                calls.append(("google_scholar", search_term))
-        buckets = {"semantic_scholar": ss_results, "europe_pmc": pmc_results, "openalex": oa_results,
-                   "doaj": doaj_results, "google_scholar": gs_results}
-        with ThreadPoolExecutor(max_workers=_SEARCH_WORKERS) as pool:
-            futures = [(api, pool.submit(_search_one_api, api, term, species_name, research_topic, filters))
-                       for api, term in calls]
-            for api, future in futures:  # submission order keeps results deterministic
-                buckets[api].extend(future.result())
-        gs_search_count = sum(1 for api, _ in calls if api == "google_scholar")
-        if gs_search_count:
-            logger.info("Google Scholar: %d results (credit %d/%d used this run)",
-                        len(gs_results), gs_search_count, _GS_TERM_CAP)
-
-        # -- Tavily: one call per topic run (1 credit), never per search term --
-        try:
-            grey_query = build_grey_lit_query(species_name, research_topic)
-            domains = _GREY_LIT_DOMAINS.get(research_topic, [])
-            data = tavily_search_json(
-                query=grey_query,
-                max_results=5,
-                search_depth="basic",
-                include_answer=False,
-                include_domains=domains if domains else None,
-                exclude_domains=_EXCLUDE_FROM_TAVILY,
-            )
-            if "error" not in data:
-                for r in data.get("results", []):
-                    enhanced = self._normalise_tavily_result(r, grey_query, grey_query, species_name)
-                    tv_results.append(enhanced)
-            elif data.get("error") == "credits_exhausted":
-                logger.warning("Tavily credits exhausted — grey literature skipped for this run")
-
-            # Post-process: drop any results from excluded domains.
-            # exclude_domains in the API call is best-effort only — Tavily does
-            # not guarantee it, so we filter here as a reliable safety net.
-            tv_results = [
-                r for r in tv_results
-                if r.get("domain") not in _EXCLUDE_FROM_TAVILY
-            ]
-
-            # Title-based dedup: the same paper can appear from multiple hosts
-            # (e.g., publisher site + ResearchGate mirror). Tavily results have
-            # doi=None so URL-based dedup misses these. Results arrive ordered
-            # by score, so keeping the first occurrence keeps the best-scored one.
-            seen_titles: set = set()
-            deduped_tv: list = []
-            for r in tv_results:
-                norm_title = r.get("title", "").strip().lower().rstrip(".")
-                if norm_title and norm_title in seen_titles:
-                    continue
-                seen_titles.add(norm_title)
-                deduped_tv.append(r)
-            tv_results = deduped_tv
-        except Exception as e:
-            logger.warning("Tavily failed: %s", e)
-
-        # Initial-run selection per API (#97): dedup, apply user filters, take the
-        # most-cited _SCORE_POOL candidates, score them all for relevance in one
-        # concurrent batch, then keep the top _FREE_API_CAP with relevant papers
-        # first. Ranking by citations alone, then capping before scoring, let
-        # highly cited generic papers crowd out species-specific ones.
-        # Credit-metered (GS / Tavily): capped at 5; they run once per topic and
-        # are never re-queried by "Show more sources".
-        _FREE_API_CAP = 4
-        _CREDIT_API_CAP = 5
-        _SCORE_POOL = 8
-
-        def _candidates(results, pool, by_citations=True):
-            results = apply_filters(_deduplicate(results), filters)
-            if by_citations:
-                results.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
-            return results[:pool]
-
-        pools = {
-            "ss": _candidates(ss_results, _SCORE_POOL),
-            "pmc": _candidates(pmc_results, _SCORE_POOL),
-            "oa": _candidates(oa_results, _SCORE_POOL),
-            "doaj": _candidates(doaj_results, _SCORE_POOL, by_citations=False),
-            "gs": _candidates(gs_results, _CREDIT_API_CAP, by_citations=False),
-        }
-        score_relevance([r for pool in pools.values() for r in pool] + tv_results,
-                        species_name, research_topic)  # scores in place
-
-        def _keep(pool, cap):
-            # Stable sort: relevant first, citation order kept within each group.
-            return sorted(pool, key=lambda r: bool(r.get("is_low_confidence")))[:cap]
-
-        ss_results = _keep(pools["ss"], _FREE_API_CAP)
-        pmc_results = _keep(pools["pmc"], _FREE_API_CAP)
-        oa_results = _keep(pools["oa"], _FREE_API_CAP)
-        doaj_results = _keep(pools["doaj"], _FREE_API_CAP)
-        gs_results = _keep(pools["gs"], _CREDIT_API_CAP)
-
-        # -- E6.3: Management relevance sort (management-core topics only) --
-        # After relevance scoring, re-sort each API pool so management-applicable
-        # papers bubble to the top. This ensures the highest-signal papers appear
-        # first in the cached results and in the source-management UI.
-        # Sort key: (is_low_confidence, not management_applicable) — False < True,
-        # so confident management papers rank first; low-confidence/ecology-only last.
+        # Google Scholar: capped at the first 2 search terms per run to protect
+        # the SerpAPI free quota (100 credits/month).
+        terms_by_api = {"semantic_scholar": search_terms, "europe_pmc": search_terms, "openalex": search_terms}
         if is_management_core:
-            def _mgmt_sort_key(r: Dict[str, Any]) -> tuple:
-                low_conf = r.get("is_low_confidence", False)
-                not_mgmt = not r.get("management_applicable", True)
-                return (low_conf, not_mgmt)
-            for pool in [ss_results, pmc_results, oa_results, doaj_results, gs_results]:
-                pool.sort(key=_mgmt_sort_key)
+            terms_by_api["doaj"] = search_terms
+        if search_terms[:_GS_TERM_CAP]:
+            terms_by_api["google_scholar"] = search_terms[:_GS_TERM_CAP]
+
+        started = time.monotonic()
+        with ThreadPoolExecutor(max_workers=len(terms_by_api) + 1) as apis:
+            futures = {
+                api: apis.submit(self._search_api, api, terms, species_name, research_topic,
+                                 filters, started, is_management_core)
+                for api, terms in terms_by_api.items()
+            }
+            futures["tavily"] = apis.submit(self._search_tavily, species_name, research_topic)
+            selected = {api: future.result() for api, future in futures.items()}
+
+        ss_results = selected.get("semantic_scholar", [])
+        pmc_results = selected.get("europe_pmc", [])
+        oa_results = selected.get("openalex", [])
+        doaj_results = selected.get("doaj", [])
+        gs_results = selected.get("google_scholar", [])
+        tv_results = selected["tavily"]
 
         # -- Deduplicate and merge all APIs --
         all_results = _deduplicate(ss_results + pmc_results + oa_results + doaj_results + gs_results + tv_results)
@@ -357,6 +277,108 @@ class SearchExecutorComponent:
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    # Initial-run selection per API (#97): dedup, apply user filters, take the
+    # most-cited _SCORE_POOL candidates, score them for relevance, then keep the
+    # top _FREE_API_CAP with relevant papers first. Ranking by citations alone,
+    # then capping before scoring, let highly cited generic papers crowd out
+    # species-specific ones. Credit-metered APIs (Google Scholar, Tavily) are
+    # capped at 5; they run once per topic and are never re-queried by
+    # "Show more sources".
+    _FREE_API_CAP = 4
+    _CREDIT_API_CAP = 5
+    _SCORE_POOL = 8
+
+    def _search_api(self, api: str, terms: List[str], species_name: str, research_topic: str,
+                    filters: Dict[str, Any], started: float, is_management_core: bool) -> List[Dict[str, Any]]:
+        """Run one API's search terms, then filter, score and cap its results and
+        report them through on_api_results."""
+        pool = ThreadPoolExecutor(max_workers=_API_CONCURRENCY[api])
+        calls = [pool.submit(_search_one_api, api, term, species_name, research_topic, filters)
+                 for term in terms]
+        deadline = _API_DEADLINE_S.get(api)
+        timeout = None if deadline is None else max(0.0, started + deadline - time.monotonic())
+        done, _ = wait(calls, timeout=timeout)
+        pool.shutdown(wait=False, cancel_futures=True)  # never wait for abandoned calls
+        if len(done) < len(calls):
+            logger.warning("%s: %d of %d searches finished within %.0f s; using those",
+                           api, len(done), len(calls), deadline)
+        raw = [r for call in calls if call in done for r in call.result()]  # term order
+
+        credit_metered = api == "google_scholar"
+        candidates = apply_filters(_deduplicate(raw), filters)
+        if api in ("semantic_scholar", "europe_pmc", "openalex"):
+            candidates.sort(key=lambda r: r.get("citation_count") or 0, reverse=True)
+        candidates = candidates[:self._CREDIT_API_CAP if credit_metered else self._SCORE_POOL]
+        self._score(candidates, species_name, research_topic)
+        # Stable sort: relevant first, citation order kept within each group.
+        results = sorted(candidates, key=lambda r: bool(r.get("is_low_confidence")))
+        results = results[:self._CREDIT_API_CAP if credit_metered else self._FREE_API_CAP]
+
+        # E6.3: management-core topics put confident, management-applicable
+        # papers first (False < True).
+        if is_management_core:
+            results.sort(key=lambda r: (r.get("is_low_confidence", False),
+                                        not r.get("management_applicable", True)))
+        if api == "google_scholar":
+            logger.info("Google Scholar: %d results (credit %d/%d used this run)",
+                        len(results), len(terms), _GS_TERM_CAP)
+        self._report(api, results)
+        return results
+
+    def _search_tavily(self, species_name: str, research_topic: str) -> List[Dict[str, Any]]:
+        """Tavily: one grey-literature call per topic run (1 credit), never per search term."""
+        tv_results: List[Dict[str, Any]] = []
+        try:
+            grey_query = build_grey_lit_query(species_name, research_topic)
+            domains = _GREY_LIT_DOMAINS.get(research_topic, [])
+            data = tavily_search_json(
+                query=grey_query,
+                max_results=5,
+                search_depth="basic",
+                include_answer=False,
+                include_domains=domains if domains else None,
+                exclude_domains=_EXCLUDE_FROM_TAVILY,
+            )
+            if "error" not in data:
+                for r in data.get("results", []):
+                    tv_results.append(self._normalise_tavily_result(r, grey_query, grey_query, species_name))
+            elif data.get("error") == "credits_exhausted":
+                logger.warning("Tavily credits exhausted — grey literature skipped for this run")
+
+            # exclude_domains in the API call is best-effort only — Tavily does
+            # not guarantee it, so we filter here as a reliable safety net.
+            tv_results = [r for r in tv_results if r.get("domain") not in _EXCLUDE_FROM_TAVILY]
+
+            # Title-based dedup: the same paper can appear from multiple hosts
+            # (e.g., publisher site + ResearchGate mirror). Tavily results have
+            # doi=None so URL-based dedup misses these. Results arrive ordered
+            # by score, so keeping the first occurrence keeps the best-scored one.
+            seen_titles: set = set()
+            deduped_tv: list = []
+            for r in tv_results:
+                norm_title = r.get("title", "").strip().lower().rstrip(".")
+                if norm_title and norm_title in seen_titles:
+                    continue
+                seen_titles.add(norm_title)
+                deduped_tv.append(r)
+            tv_results = deduped_tv
+        except Exception as e:
+            logger.warning("Tavily failed: %s", e)
+        self._score(tv_results, species_name, research_topic)
+        self._report("tavily", tv_results)
+        return tv_results
+
+    @staticmethod
+    def _score(results: List[Dict[str, Any]], species_name: str, research_topic: str) -> None:
+        """Relevance-score in place, one batch at a time across APIs."""
+        if results:
+            with _SCORING:
+                score_relevance(results, species_name, research_topic)
+
+    def _report(self, api: str, results: List[Dict[str, Any]]) -> None:
+        if self.on_api_results is not None:
+            self.on_api_results(api, list(results))
 
     def _normalise_tavily_result(
         self,
