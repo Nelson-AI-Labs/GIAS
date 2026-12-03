@@ -16,6 +16,7 @@ from functionalities.extraction.pipelines.standard_pipeline import run_source_ex
 from functionalities.extraction.pipelines.custom_pipeline import run_prompt_generation, run_custom_topic_extraction, generate_custom_search_terms
 from functionalities.extraction.utils.prompt_loader import prompt_exists
 from core.registries.topic_registry import StandardTopicRegistry
+from frontend.pages.research.research_state import ROUND_REQUEST_KEY
 
 
 def ensure_custom_prompt_exists(topic: str, species_name: str) -> bool:
@@ -65,26 +66,36 @@ def ensure_custom_prompt_exists(topic: str, species_name: str) -> bool:
 
 
 def show_run_research_button():
-    """Button to trigger research on selected topics, plus a Reset button for error recovery."""
+    """Run Research button. Also runs a queued round (from this button or from
+    Reset & retry): the click only queues it, so the rerun that runs it draws the
+    topic and filter controls above as disabled (#102)."""
     research_state = st.session_state.research_state
-    selected_count = len(research_state['selected_for_next_run'])
-    researched_topics = research_state.get('researched_topics', [])
+    request = st.session_state.get(ROUND_REQUEST_KEY)
 
-    button_disabled = selected_count == 0
+    if request is not None:
+        st.button("Searching…", type="primary", width="stretch", disabled=True, key="run_research_busy")
+        try:
+            with st.spinner("Searching for sources..."):
+                run_research_round(request["topics"], search_filters=request["search_filters"],
+                                   enable_caching=request["enable_caching"])
+        finally:
+            st.session_state.pop(ROUND_REQUEST_KEY, None)
+        if request["enable_caching"]:  # a Run Research round: uncheck its topics
+            research_state['selected_for_next_run'] = []
+            for topic in research_state['anchor_topics'] + research_state['custom_topics']:
+                st.session_state.pop(f"topic_checkbox_{topic}", None)
+        st.rerun()
+
+    selected_count = len(research_state['selected_for_next_run'])
     button_text = f"Run Research on {selected_count} Topic{'s' if selected_count != 1 else ''}" if selected_count > 0 else "Run Research"
 
-    if st.button(button_text, type="primary", width="stretch", disabled=button_disabled):
-        with st.spinner("Searching for sources..."):
-            search_filters = st.session_state.get("search_filters", {})
-            run_research_round(research_state['selected_for_next_run'].copy(), search_filters=search_filters)
-            # Uncheck all after completion
-            research_state['selected_for_next_run'] = []
-            # Clear checkbox widget states to reset them
-            for topic in research_state['anchor_topics'] + research_state['custom_topics']:
-                checkbox_key = f"topic_checkbox_{topic}"
-                if checkbox_key in st.session_state:
-                    del st.session_state[checkbox_key]
-            st.rerun()
+    if st.button(button_text, type="primary", width="stretch", disabled=selected_count == 0):
+        st.session_state[ROUND_REQUEST_KEY] = {
+            "topics": research_state['selected_for_next_run'].copy(),
+            "search_filters": st.session_state.get("search_filters", {}).copy(),
+            "enable_caching": True,
+        }
+        st.rerun()
 
     st.caption(
         "Select topics above and click **Run Research** to find an initial set of sources. "

@@ -9,6 +9,8 @@ Two-card layout: Academic Sources (year range) | Constraints (citations, open-ac
 
 import streamlit as st
 
+from frontend.pages.research.research_state import ROUND_REQUEST_KEY, round_running
+
 _CURRENT_YEAR = 2026
 _DEFAULT_YEAR_MIN = 2000
 _DEFAULT_YEAR_MAX = _CURRENT_YEAR
@@ -32,6 +34,7 @@ def show_search_filters() -> None:
         st.session_state["search_filters"] = _DEFAULTS.copy()
 
     filters = st.session_state["search_filters"]
+    locked = round_running()
 
     st.markdown("#### 2 · Filters")
     with st.container(border=True, key="filter_card"):
@@ -41,6 +44,7 @@ def show_search_filters() -> None:
             max_value=_CURRENT_YEAR,
             value=filters.get("year_range", (_DEFAULT_YEAR_MIN, _DEFAULT_YEAR_MAX)),
             key="sf_year_range",
+            disabled=locked,
         )
         filters["year_range"] = year_range
         filters["year_min"] = year_range[0]
@@ -55,6 +59,7 @@ def show_search_filters() -> None:
                 value=filters.get("min_citations", 0),
                 step=5,
                 key="sf_min_citations",
+                disabled=locked,
                 help="Only show papers with at least this many citations. Papers with no citation data always pass through.",
             )
             filters["min_citations"] = int(min_cit)
@@ -64,6 +69,7 @@ def show_search_filters() -> None:
                 "Open access only",
                 value=filters.get("open_access_only", False),
                 key="sf_open_access",
+                disabled=locked,
                 help="Only return papers with a freely available PDF (Semantic Scholar) or marked Open Access (Europe PMC).",
             )
             filters["open_access_only"] = open_access
@@ -77,16 +83,16 @@ def show_search_filters() -> None:
                     "Only use this if source-finding hit errors (e.g. ran out of API credits). "
                     "Re-searches your already-searched topics from scratch and adds any new results."
                 )
-                if st.button("Reset & retry search", key="reset_retry_btn", type="secondary", icon=":material/restart_alt:"):
-                    from frontend.pages.research.extraction_process import run_research_round
+                if st.button("Reset & retry search", key="reset_retry_btn", type="secondary",
+                             icon=":material/restart_alt:", disabled=locked):
                     for t in researched_topics:
                         research_state.get('pagination', {}).pop(t, None)
-                    with st.spinner("Retrying search (cache bypassed)…"):
-                        run_research_round(
-                            list(researched_topics),
-                            search_filters=filters.copy(),
-                            enable_caching=False,
-                        )
+                    # Run by show_run_research_button on the next run (#102).
+                    st.session_state[ROUND_REQUEST_KEY] = {
+                        "topics": list(researched_topics),
+                        "search_filters": filters.copy(),
+                        "enable_caching": False,
+                    }
                     st.rerun()
 
 

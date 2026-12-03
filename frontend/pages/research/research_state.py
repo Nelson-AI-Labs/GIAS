@@ -61,6 +61,17 @@ DATABASE_INFO_MAP = {
 # Taxonomic Identity is excluded: it's populated from databases (DCP), not PDF extraction
 ANCHOR_TOPICS = [t for t in StandardTopicRegistry.get_all_topic_keys() if t != 'taxonomic_identity']
 
+# A research round runs inside the Streamlit script, so any widget click reruns
+# the script and cuts the round off (#102). A click queues the round here and
+# reruns; that run draws the topic and filter controls disabled, then runs it.
+# Kept outside research_state so the workspace snapshot never restores it.
+ROUND_REQUEST_KEY = "research_round_request"
+
+
+def round_running() -> bool:
+    """True while a queued research round is running in this script run."""
+    return ROUND_REQUEST_KEY in st.session_state
+
 
 def initialize_research_state_with_dcp_sources(species_name, universal_id):
     """Initialize research state with DCP sources from dashboard data"""

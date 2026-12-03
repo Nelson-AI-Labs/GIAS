@@ -159,6 +159,10 @@ def _topic_counts(cat: str) -> tuple[int, int, int]:
 
 col_ctrl, col_prev = st.columns([2, 3], gap="medium")
 
+# The build runs inside this script: any widget click would rerun it and restart
+# the build, so the controls are locked while it runs (#102).
+is_generating = st.session_state.get("report_generating", False)
+
 # ─────────────────────── LEFT — controls ────────────────────────────────────
 
 with col_ctrl:
@@ -180,6 +184,7 @@ with col_ctrl:
                 f"**{label}**{badge}",
                 value=st.session_state.get(f"rpt_topic_{cat}", True),
                 key=f"rpt_topic_{cat}",
+                disabled=is_generating,
             )
             if pts:
                 count_str = f"{pts} facts · {srcs} src"
@@ -209,6 +214,7 @@ with col_ctrl:
             }[x],
             key="rpt_ref_style",
             label_visibility="collapsed",
+            disabled=is_generating,
         )
 
 # ─────────────────────── RIGHT — preview ────────────────────────────────────
@@ -219,7 +225,6 @@ with col_prev:
 
         from frontend.pages.species_dashboard_v2 import generate_report_content
 
-        is_generating = st.session_state.get("report_generating", False)
         report_result = st.session_state.get("dashboard_report_result")
 
         # ── Generating branch ─────────────────────────────────────────────────
@@ -270,9 +275,9 @@ with col_prev:
                     tuple(categories_for_report),
                     st.session_state.get("rpt_ref_style", "numbered"),
                 )
-                st.rerun()
             else:
-                st.error(f"Report generation failed: {result.get('error')}")
+                st.session_state.report_error = result.get("error")
+            st.rerun()
 
         # ── Result ready branch ───────────────────────────────────────────────
         elif report_result:
@@ -336,6 +341,10 @@ with col_prev:
 
         # ── Idle branch ───────────────────────────────────────────────────────
         else:
+            report_error = st.session_state.pop("report_error", None)
+            if report_error:
+                st.error(f"Report generation failed: {report_error}")
+
             # Low-content warning
             try:
                 from core.utils.cache_manager import get_extracted_data_dir
