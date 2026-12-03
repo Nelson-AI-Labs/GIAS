@@ -12,6 +12,7 @@ import os
 import glob
 from datetime import datetime
 from typing import Dict, Any, Optional, List
+from core.utils.json_io import write_json_atomic
 
 
 class RawDataStore:
@@ -120,8 +121,7 @@ class RawDataStore:
             }
 
             # Write to file (overwrite if exists)
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(envelope, f, indent=2, ensure_ascii=False)
+            write_json_atomic(file_path, envelope)
 
 
         except Exception as e:

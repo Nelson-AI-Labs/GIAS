@@ -27,6 +27,9 @@ from haystack import component
 from haystack.dataclasses import ChatMessage
 
 from core.utils.generator_factory import create_generator
+from functionalities.report_generation.display_utils import (
+    INTERNAL_SOURCE_LABELS, ISO2_COUNTRY, NUTS_OUTERMOST,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,30 +68,6 @@ Return ONLY a JSON array of objects with no explanation and no markdown fencing:
 Include only fields classified as "status". Omit all "content" fields from the response.
 """
 
-# Internal processing labels — never shown as citable sources in the rendered box.
-# Keep in sync with report_formatter.py and narrative_generator.py until those are
-# consolidated into core/utils/source_labels.py (Phase E2).
-_INTERNAL_SOURCE_LABELS: set = {'AI-normalization', 'Unknown', 'Research Source'}
-
-# E3.3: NUTS / EU Outermost Region codes → human-readable names.
-_NUTS_OUTERMOST: dict = {
-    "FRY1": "Guadeloupe (FR)", "FRY2": "Martinique (FR)",
-    "FRY3": "French Guiana (FR)", "FRY4": "Mayotte (FR)",
-    "FRY5": "Réunion (FR)",
-    "PT2": "Azores (PT)", "PT3": "Madeira (PT)",
-    "ES7": "Canary Islands (ES)",
-}
-
-# E3.2: ISO 3166-1 alpha-2 → country name (subset used in EASIN member states).
-_ISO2_TO_NAME: dict = {
-    "AT": "Austria", "BE": "Belgium", "BG": "Bulgaria", "CY": "Cyprus",
-    "CZ": "Czechia", "DE": "Germany", "DK": "Denmark", "EE": "Estonia",
-    "ES": "Spain", "FI": "Finland", "FR": "France", "GR": "Greece",
-    "HR": "Croatia", "HU": "Hungary", "IE": "Ireland", "IT": "Italy",
-    "LT": "Lithuania", "LU": "Luxembourg", "LV": "Latvia", "MT": "Malta",
-    "NL": "Netherlands", "PL": "Poland", "PT": "Portugal", "RO": "Romania",
-    "SE": "Sweden", "SI": "Slovenia", "SK": "Slovakia",
-}
 
 _KNOWN_LABELS = {
     "is_eu_concern": "EU Reg. 1143/2014",
@@ -264,7 +243,7 @@ class RegulatoryStatusExtractor:
         for entry in status_entries:
             label = self._humanize_field_name(entry["field_name"])
             value = self._format_value(entry["fact"])
-            visible_sources = [s for s in entry["sources"] if s not in _INTERNAL_SOURCE_LABELS]
+            visible_sources = [s for s in entry["sources"] if s not in INTERNAL_SOURCE_LABELS]
             if not visible_sources:
                 continue
 
@@ -309,11 +288,11 @@ class RegulatoryStatusExtractor:
                 # EASIN member states: [{MS: "ES"}, {MS: "IE"}]
                 if "MS" in first:
                     codes = [str(item.get("MS", "")) for item in fact if item.get("MS")]
-                    return ", ".join(_ISO2_TO_NAME.get(c, c) for c in codes)
+                    return ", ".join(ISO2_COUNTRY.get(c, c) for c in codes)
                 # EASIN outermost regions: [{Region: "FRY3"}, ...]  E3.3
                 if "Region" in first:
                     codes = [str(item.get("Region", "")) for item in fact if item.get("Region")]
-                    return ", ".join(_NUTS_OUTERMOST.get(c, c) for c in codes)
+                    return ", ".join(NUTS_OUTERMOST.get(c, c) for c in codes)
                 # Generic: first dict's first non-empty value
                 first_val = next((v for v in first.values() if v), None)
                 return str(first_val) if first_val is not None else "—"

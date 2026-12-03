@@ -30,7 +30,6 @@ from core.cache_layer.categorized_data_helpers import (
 )
 from frontend.components import step_icon_svg
 from frontend.ui_components.field_renderers import humanize_field_name as _ht
-from frontend.utils.icons import glyph_svg
 
 # Mark current view for spine state
 st.session_state["_gias_view"] = "report"
@@ -46,7 +45,6 @@ if not st.session_state.get("selected_species"):
 species = st.session_state.get("selected_species", "")
 universal_id = st.session_state.get("universal_id")
 loaded_categories = st.session_state.get("loaded_categories", [])
-eu_concern = st.session_state.get("_eu_concern", False)
 
 if not loaded_categories:
     st.warning(
@@ -74,7 +72,7 @@ st.html(
     f"background:url(\"{_dash_uri}\") no-repeat center/contain;}}"
     f"</style>"
 )
-col_back, col_text, col_badge = st.columns([0.4, 6, 2], vertical_alignment="center")
+col_back, col_text = st.columns([0.4, 8], vertical_alignment="center")
 
 with col_back:
     if st.button("", key="rpt_back_btn", help="Back to Knowledge base"):
@@ -87,12 +85,6 @@ with col_text:
         "<b>Knowledge base</b>."
         "</p>"
     )
-
-with col_badge:
-    if eu_concern:
-        st.html(
-            f"<span class='badge-eu'>{glyph_svg('star', stroke='white', size=13)} EU IAS Union Concern</span>"
-        )
 
 # ── KB-updated banner (only when studies were merged this session) ─────────────
 
@@ -167,6 +159,10 @@ def _topic_counts(cat: str) -> tuple[int, int, int]:
 
 col_ctrl, col_prev = st.columns([2, 3], gap="medium")
 
+# The build runs inside this script: any widget click would rerun it and restart
+# the build, so the controls are locked while it runs (#102).
+is_generating = st.session_state.get("report_generating", False)
+
 # ─────────────────────── LEFT — controls ────────────────────────────────────
 
 with col_ctrl:
@@ -188,6 +184,7 @@ with col_ctrl:
                 f"**{label}**{badge}",
                 value=st.session_state.get(f"rpt_topic_{cat}", True),
                 key=f"rpt_topic_{cat}",
+                disabled=is_generating,
             )
             if pts:
                 count_str = f"{pts} facts · {srcs} src"
@@ -217,6 +214,7 @@ with col_ctrl:
             }[x],
             key="rpt_ref_style",
             label_visibility="collapsed",
+            disabled=is_generating,
         )
 
 # ─────────────────────── RIGHT — preview ────────────────────────────────────
@@ -227,7 +225,6 @@ with col_prev:
 
         from frontend.pages.species_dashboard_v2 import generate_report_content
 
-        is_generating = st.session_state.get("report_generating", False)
         report_result = st.session_state.get("dashboard_report_result")
 
         # ── Generating branch ─────────────────────────────────────────────────
@@ -278,9 +275,9 @@ with col_prev:
                     tuple(categories_for_report),
                     st.session_state.get("rpt_ref_style", "numbered"),
                 )
-                st.rerun()
             else:
-                st.error(f"Report generation failed: {result.get('error')}")
+                st.session_state.report_error = result.get("error")
+            st.rerun()
 
         # ── Result ready branch ───────────────────────────────────────────────
         elif report_result:
@@ -344,6 +341,10 @@ with col_prev:
 
         # ── Idle branch ───────────────────────────────────────────────────────
         else:
+            report_error = st.session_state.pop("report_error", None)
+            if report_error:
+                st.error(f"Report generation failed: {report_error}")
+
             # Low-content warning
             try:
                 from core.utils.cache_manager import get_extracted_data_dir

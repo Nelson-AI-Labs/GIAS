@@ -18,6 +18,7 @@ from pathlib import Path
 import base64
 from typing import Optional
 
+from core.cache_layer.categorized_data_helpers import MAP_HELPER_FIELDS
 from frontend.ui_components.field_renderers import render_field
 from frontend.utils.icons import glyph_svg, GLYPH_ICONS, _svg_wrap
 
@@ -463,76 +464,9 @@ def _inspect_topic_dialog(name: str, topic_data: dict) -> None:
         return
 
     for _field, _vals in topic_data.items():
-        if _vals:
+        if _vals and _field not in MAP_HELPER_FIELDS:
             render_field(_field, _vals)
             st.divider()
-
-
-# ── conflict box ──────────────────────────────────────────────────────────────
-
-def conflict_box(field: str, values: list) -> None:
-    """
-    Render a conflict box showing all reported values side-by-side.
-    values: list of (value_str, [source_code_str, ...]) tuples.
-    Never auto-resolves — shows ALL values + sources.
-    """
-    rows = "".join(
-        f"<div class='confval'>"
-        f"<span class='v'>{v}</span>"
-        f"<span class='srcs'>"
-        + "".join(f"<span class='src is-{s.lower()}'>{s}</span>" for s in srcs)
-        + "</span></div>"
-        for v, srcs in values
-    )
-    st.html(
-        f"<div class='confbox'>"
-        f"<div class='confbox__hd'>{glyph_svg('warning', size=14)} reported as {len(values)} different values</div>"
-        f"{rows}"
-        f"<div class='confnote'>"
-        f"All values kept — GIAS never overrides source disagreements."
-        f"</div></div>"
-    )
-
-
-# ── proposal card (AI-proposed, awaiting approval) ────────────────────────────
-
-def proposal_card(
-    field: str, value: str, source: str, quote: str, page_ref: str, key: str
-) -> bool:
-    """
-    AI-proposed fact awaiting user review.
-    Returns True when the user clicks 'Add to dashboard'.
-    Nothing writes to the KB until this button fires (human-in-the-loop gate).
-    """
-    with st.container(border=True, key=f"prop_{key}"):
-        col_tag, col_pin = st.columns([3, 1], vertical_alignment="center")
-        with col_tag:
-            st.markdown(
-                "<span class='tag-ai'>AI-proposed · awaiting review</span>",
-                unsafe_allow_html=True,
-            )
-        with col_pin:
-            if page_ref:
-                st.markdown(
-                    f"<span style='font-family:\"Hanken Grotesk\",sans-serif;"
-                    f"font-size:10px;color:#6A828F'>"
-                    f"{glyph_svg('location', size=11)} {page_ref}</span>",
-                    unsafe_allow_html=True,
-                )
-
-        st.caption(field)
-        st.markdown(f"**{value}**")
-        st.markdown(f"<span class='src is-paper'>{source}</span>", unsafe_allow_html=True)
-        if quote:
-            st.markdown(f"> {quote}")
-
-        c_add, c_edit, c_rej = st.columns([2, 1, 1])
-        added = c_add.button("Add to dashboard", key=f"add_{key}",
-                             type="primary", width="stretch",
-                             icon=":material/check:")
-        c_edit.button("Edit", key=f"edit_{key}", width="stretch")
-        c_rej.button("Reject", key=f"rej_{key}", width="stretch")
-        return added
 
 
 # ── internal helpers ──────────────────────────────────────────────────────────

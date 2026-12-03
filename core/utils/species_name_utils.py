@@ -51,30 +51,6 @@ def standardize_species_name(species_name: str) -> str:
     return ' '.join(standardized_parts)
 
 
-def validate_binomial_format(species_name: str) -> bool:
-    """
-    Check if a species name follows basic binomial nomenclature format.
-
-    Args:
-        species_name: Species name to validate
-
-    Returns:
-        True if name appears to be in valid binomial format
-    """
-    parts = species_name.strip().split()
-
-    # Must have at least genus and species (2 parts)
-    if len(parts) < 2:
-        return False
-
-    # Each part should contain only letters (no numbers or special chars)
-    for part in parts:
-        if not part.isalpha():
-            return False
-
-    return True
-
-
 def get_species_name_variations(species_name: str) -> list:
     """
     Generate common variations of a species name for fallback searches.

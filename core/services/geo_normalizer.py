@@ -10,7 +10,7 @@ category and normalizes them to ISO-2 codes with establishment status.
 
 Called after data is written to cache by both:
   - data aggregation pipeline (core/services/categorize_to_json.py)
-  - extraction merge pipeline (functionalities/extraction/merge_engine.py)
+  - per-source research merge (frontend/pages/research/source_extraction.py::_run_source_merge)
 
 The result is written as a `normalized_countries` field back into the
 distribution_and_status.json category file, making it available to the
@@ -19,6 +19,7 @@ distribution map and report generation without re-running normalization.
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from functionalities.extraction.utils.json_parser import recover_json_array_from_response
@@ -32,6 +33,8 @@ from core.cache_layer.categorized_data_helpers import (
     get_species_folder,
     load_category_file,
 )
+from core.utils.country_codes import ISO2_TO_ISO3, ISO3_TO_ISO2
+from core.utils.json_io import write_json_atomic
 
 _PROMPT_FILE = Path(__file__).parent / "prompts" / "geo_normalization_prompt.md"
 _NORMALIZATION_PROMPT = _PROMPT_FILE.read_text(encoding="utf-8")
@@ -42,6 +45,55 @@ _CHUNK_CHAR_BUDGET = 3000
 
 # Single-status precedence when unioning chunk results for the same country.
 _STATUS_PRIORITY = {"NATIVE": 3, "INTRODUCED": 2, "UNCERTAIN": 1}
+
+# The LLM decides each country's status, but it misses countries named outright
+# (empty answers on multi-line text) and turns regions into country lists
+# ("Africa" -> AF). A deterministic name check corrects both (#87): codes that
+# are not countries are dropped, and every country named in the text is kept,
+# as UNCERTAIN if the model left it out. Names come from the map's own country
+# list plus the short forms papers use.
+_GEOJSON_PATH = Path(__file__).resolve().parents[1] / "assets" / "world_countries.geojson"
+_COUNTRY_ALIASES = {
+    "United States": "US", "USA": "US", "U.S.": "US",
+    "UK": "GB", "Great Britain": "GB", "England": "GB", "Scotland": "GB",
+    "Wales": "GB", "Northern Ireland": "GB", "Tanzania": "TZ",
+}
+# "Gulf of Mexico", "Sea of Japan", "Bay of Bengal" name water bodies, not countries.
+_WATER_BODY = re.compile(r"\b(?:Gulf|Sea|Bay) of [A-Z][\w-]+")
+
+
+@lru_cache(maxsize=1)
+def _country_names() -> Dict[str, str]:
+    """Country name (map list + short forms) -> ISO-2."""
+    with open(_GEOJSON_PATH, encoding="utf-8") as f:
+        features = json.load(f)["features"]
+    names = {feat["properties"]["name"]: ISO3_TO_ISO2[feat["id"]]
+             for feat in features
+             if feat.get("properties", {}).get("name") and feat.get("id") in ISO3_TO_ISO2}
+    names.update(_COUNTRY_ALIASES)
+    return names
+
+
+@lru_cache(maxsize=1)
+def _country_name_pattern() -> "re.Pattern":
+    alternatives = sorted(_country_names(), key=len, reverse=True)
+    # Letter lookarounds instead of \b, so "U.S." also matches before a space.
+    return re.compile(r"(?<![A-Za-z])(?:" + "|".join(map(re.escape, alternatives)) + r")(?![A-Za-z])")
+
+
+def _named_countries(text: str) -> set:
+    """ISO-2 codes of the countries named in the text."""
+    names = _country_names()
+    return {names[m] for m in _country_name_pattern().findall(_WATER_BODY.sub(" ", text))}
+
+
+def _check_countries(result: List[Dict[str, str]], text: str) -> List[Dict[str, str]]:
+    """Drop non-country codes; add named countries the model left out, as UNCERTAIN."""
+    checked = [r for r in result if r["iso2"] in ISO2_TO_ISO3]
+    returned = {r["iso2"] for r in checked}
+    for iso2 in sorted(_named_countries(text) - returned):
+        checked.append({"iso2": iso2, "status": "UNCERTAIN"})
+    return checked
 
 
 def _chunk_texts(parts: List[str], budget: int = _CHUNK_CHAR_BUDGET) -> List[str]:
@@ -194,15 +246,15 @@ class GeoNormalizationService:
         self._generator = create_generator("geo_normalizer")
 
     def _run_normalization(self, text: str) -> List[Dict[str, str]]:
-        """Run the Mistral country-normalization prompt over `text`; [] on any failure."""
+        """Run the country-normalization prompt over `text`, then the named-country check."""
         try:
             prompt = _NORMALIZATION_PROMPT.replace("[COMBINED_TEXT]", text)
             messages = [ChatMessage.from_user(prompt)]
             response = self._generator.run(messages=messages)
-            return _parse_llm_response(response['replies'][0].text)
+            return _check_countries(_parse_llm_response(response['replies'][0].text), text)
         except Exception as e:
             print(f"LLM call failed: {e}")
-            return []
+            return _check_countries([], text)  # named countries still count
 
     def _run_normalization_chunked(self, parts: List[str]) -> List[Dict[str, str]]:
         """Normalize text parts losslessly: chunk under the per-call budget, run each chunk,
@@ -243,31 +295,33 @@ class GeoNormalizationService:
         if 'normalized_countries' not in distribution_fields:
             text_parts = _collect_text_from_fields(distribution_fields)
             if text_parts:
+                # Stored even when empty: an unstored [] made every later call repeat the
+                # LLM lookup, and the log claimed "up to date" (#87).
                 normalized = self._run_normalization_chunked(text_parts)
-                if normalized:
-                    distribution_fields['normalized_countries'] = [{
-                        'value': normalized,
-                        'data_type': 'list',
-                        'source': 'AI-normalization',
-                        'categorization_method': 'ai',
-                    }]
-                    changed = True
-                    print(f"normalized_countries: {len(normalized)} countries.", end=" ")
+                distribution_fields['normalized_countries'] = [{
+                    'value': normalized,
+                    'data_type': 'list',
+                    'source': 'AI-normalization',
+                    'categorization_method': 'ai',
+                }]
+                changed = True
+                print(f"normalized_countries: {len(normalized)} countries.", end=" ")
 
         # --- Research-extracted (paper) free-text → extracted_distribution (recompute on change) ---
         research_parts, research_count = _collect_research_text(distribution_fields)
         if research_parts and research_count != _stored_research_count(distribution_fields):
+            # Stored even when empty (e.g. facts that only say "South America"), with the
+            # entry count, so the next merge without new research facts skips the call.
             extracted = self._run_normalization_chunked(research_parts)
-            if extracted:
-                distribution_fields['extracted_distribution'] = [{
-                    'value': extracted,
-                    'data_type': 'list',
-                    'source': 'AI-normalization (research)',
-                    'categorization_method': 'ai',
-                    'research_entry_count': research_count,
-                }]
-                changed = True
-                print(f"extracted_distribution: {len(extracted)} countries from {research_count} research entries.", end=" ")
+            distribution_fields['extracted_distribution'] = [{
+                'value': extracted,
+                'data_type': 'list',
+                'source': 'AI-normalization (research)',
+                'categorization_method': 'ai',
+                'research_entry_count': research_count,
+            }]
+            changed = True
+            print(f"extracted_distribution: {len(extracted)} countries from {research_count} research entries.", end=" ")
 
         if not changed:
             print("up to date, nothing to do")
@@ -298,8 +352,7 @@ class GeoNormalizationService:
                 'category_name': category_name,
                 'fields': fields,
             }
-            with open(category_path, 'w', encoding='utf-8') as f:
-                json.dump(content, f, indent=2, ensure_ascii=False)
+            write_json_atomic(category_path, content)
             return True
         except (IOError, OSError) as e:
             print(f"Error saving category file: {e}")

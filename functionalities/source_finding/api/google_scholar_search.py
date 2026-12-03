@@ -15,11 +15,11 @@ per pipeline run to protect the monthly quota.
 Do not call this function for every search term — the pipeline enforces the cap.
 """
 
-import html
+from core.utils.http_client import http_get
+from functionalities.source_finding.api._common import clean_title, extract_domain
 import re
 import requests
 from typing import Dict, Any, Optional, List
-from urllib.parse import urlparse
 
 from core.utils.config_loader import get_secret
 
@@ -81,7 +81,7 @@ def google_scholar_search_json(
         params["as_yhi"] = year_max
 
     try:
-        response = requests.get(_API_ENDPOINT, params=params, timeout=20)
+        response = http_get(_API_ENDPOINT, params=params, timeout=20)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:
@@ -103,7 +103,7 @@ def google_scholar_search_json(
     results: List[Dict[str, Any]] = []
 
     for item in raw_results:
-        title = _clean_title(item.get("title") or "")
+        title = clean_title(item.get("title") or "")
         if not title:
             continue
 
@@ -111,7 +111,7 @@ def google_scholar_search_json(
         if not url:
             continue
 
-        domain = _extract_domain(url)
+        domain = extract_domain(url)
 
         # -- Citation count --
         inline_links = item.get("inline_links") or {}
@@ -227,19 +227,6 @@ def _parse_journal_from_summary(summary: str) -> Optional[str]:
         journal_name = re.sub(r",?\s*(19|20)\d{2}.*$", "", journal_segment).strip()
         return journal_name if journal_name else None
     return None
-
-
-def _clean_title(raw: str) -> str:
-    """Strip HTML tags and decode entities from API-returned titles."""
-    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
-
-
-def _extract_domain(url: str) -> str:
-    try:
-        netloc = urlparse(url).netloc
-        return netloc.replace("www.", "") if netloc else ""
-    except Exception:
-        return ""
 
 
 if __name__ == "__main__":

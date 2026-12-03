@@ -27,6 +27,7 @@ from core.utils.generator_factory import create_generator
 from haystack.dataclasses import ChatMessage
 from core.utils.cache_manager import get_cache_manager
 from functionalities.extraction.utils.json_parser import recover_json_from_response
+from core.utils.json_io import write_json_atomic
 
 _PROMPT_FILE = Path(__file__).parent / "prompts" / "species_context_prompt.md"
 _PROMPT_TEMPLATE = _PROMPT_FILE.read_text(encoding="utf-8")
@@ -59,10 +60,16 @@ def get_wrong_species(species_name: str, universal_id: str, session_id: Optional
         with open(cache_file, "r", encoding="utf-8") as f:
             return json.load(f)
 
-    result = _generate_wrong_species(species_name)
+    # Look-alike names only sharpen the prompts; an unusable LLM reply must not
+    # stop extraction. Callers fall back to their placeholders. Not cached, so
+    # the next extraction tries again.
+    try:
+        result = _generate_wrong_species(species_name)
+    except Exception as e:
+        print(f"[SpeciesContext] Could not generate look-alike species for '{species_name}': {e}")
+        return {}
 
-    with open(cache_file, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2)
+    write_json_atomic(cache_file, result, ensure_ascii=True)
 
     return result
 

@@ -20,6 +20,7 @@ import markdown as _markdown
 from haystack import component
 from haystack.dataclasses import ChatMessage
 from core.utils.generator_factory import create_generator
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 
 
 # Section ordering — taxonomic_identity first, then the standard dossier flow.
@@ -59,7 +60,7 @@ class NarrativeGeneratorComponent:
         """Load the narrative LLM generator and the base prompt template from disk."""
         self.generator = create_generator("narrative_generator")
         prompt_path = Path(__file__).parent / "report_generation_prompt.md"
-        with open(prompt_path, 'r') as f:
+        with open(prompt_path, 'r', encoding='utf-8') as f:
             self.base_prompt = f.read()
         # Set by pipeline before run() when a UI progress callback is wired in.
         # Signature: callback(fraction: float, message: str) where fraction is 0.0–1.0.
@@ -371,10 +372,9 @@ class NarrativeGeneratorComponent:
 
     def _build_numbered_citation_instructions(self, all_sources: List[str]) -> str:
         _db_keys = {'GBIF', 'WRiMS', 'WoRMS', 'IUCN', 'EASIN', 'AquaNIS', 'CABI'}
-        _internal = {'AI-normalization', 'Unknown', 'Research Source'}
 
         db_sources = [s for s in all_sources if s in _db_keys]
-        research_sources = [s for s in all_sources if s not in _db_keys and s not in _internal]
+        research_sources = [s for s in all_sources if s not in _db_keys and s not in INTERNAL_SOURCE_LABELS]
 
         citation_map: Dict[str, int] = {}
         for i, s in enumerate(db_sources, start=1):

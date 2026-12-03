@@ -25,7 +25,7 @@ import re
 from typing import Dict, List, Any, Optional, Tuple
 from datetime import datetime
 
-_INTERNAL_LABELS = {'AI-normalization', 'Unknown', 'Research Source'}
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 
 # Canonical taxonomic ranks, in display order — drives the classification table.
 _RANK_ORDER = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'species']
@@ -133,15 +133,8 @@ class ReportDataBuilder:
 
         # ── Invasion Stage ───────────────────────────────────────────────
         countries_raw = _best_fact('distribution_and_status', 'present_in_countries')
-        if countries_raw and isinstance(countries_raw, str):
-            country_count = len(countries_raw.split())
-            if country_count > 10:
-                stage = f"Established ({country_count} countries/territories)"
-            elif country_count > 3:
-                stage = f"Spreading ({country_count} countries/territories)"
-            else:
-                stage = f"Detected ({country_count} countries/territories)"
-        elif isinstance(countries_raw, list):
+        # EASIN (the only source of this field) always sends a list.
+        if isinstance(countries_raw, list):
             country_count = len(countries_raw)
             stage = f"{'Established' if country_count > 10 else 'Spreading' if country_count > 3 else 'Detected'} ({country_count} countries/territories)"
         else:
@@ -185,10 +178,11 @@ class ReportDataBuilder:
     def build_management_matrix(
         self, cleaned_data: Dict[str, Any]
     ) -> Optional[Dict[str, Any]]:
-        """Return {columns, rows} for the management-priority table, or None.
+        """Return {columns, rows} for the management-methods table, or None.
 
-        Populated from cleaned management_biosecurity fields where available;
-        explicit '—' cells for gaps make the data absence visible (E4.3).
+        Populated from cleaned management_biosecurity fields. Cost, feasibility
+        and priority columns were dropped (#94): no source provides them, so
+        they were always '—'.
         """
         mgmt = cleaned_data.get('management_biosecurity', {})
         if not mgmt:
@@ -230,7 +224,7 @@ class ReportDataBuilder:
             """Visible source keys for the row, joined for the src_chips macro."""
             if not entry:
                 return '—'
-            vis = [s for s in entry.get('sources', []) if s not in _INTERNAL_LABELS]
+            vis = [s for s in entry.get('sources', []) if s not in INTERNAL_SOURCE_LABELS]
             return ' · '.join(dict.fromkeys(vis)) or '—'
 
         rows: List[List[str]] = []
@@ -238,8 +232,7 @@ class ReportDataBuilder:
         for field, label in _method_fields.items():
             best = _best_entry(mgmt.get(field, []))
             if best:
-                rows.append([label, _fact_snippet(best.get('fact')),
-                             '—', '—', '—', _row_sources(best)])
+                rows.append([label, _fact_snippet(best.get('fact')), _row_sources(best)])
 
         for field, entries in mgmt.items():
             if field in _method_fields or field in _non_method_fields:
@@ -249,14 +242,13 @@ class ReportDataBuilder:
                 continue
             rows.append([field.replace('_', ' ').title(),
                          _fact_snippet(best.get('fact')),
-                         '—', '—', '—', _row_sources(best)])
+                         _row_sources(best)])
 
-        columns = ["Method / Evidence", "Detail", "Estimated Cost",
-                   "Feasibility", "Priority", "Source"]
+        columns = ["Method / Evidence", "Detail", "Source"]
         if not rows:
-            rows = [["—", "No management method data in sources", "—", "—", "—", "—"]]
+            rows = [["—", "No management method data in sources", "—"]]
         # source_col → template renders that column as clickable source chips.
-        return {"columns": columns, "rows": rows, "source_col": 5}
+        return {"columns": columns, "rows": rows, "source_col": 2}
 
     # =====================================================================
     # KPI TILES
@@ -405,7 +397,7 @@ class ReportDataBuilder:
     def _is_research_only(sources: List[str]) -> bool:
         """True when every source is a research paper (not a known database and
         not an internal label) — such facts are shown in the evidence block."""
-        real = [s for s in sources if s not in _INTERNAL_LABELS]
+        real = [s for s in sources if s not in INTERNAL_SOURCE_LABELS]
         return bool(real) and all(s not in _DB_FULL_NAMES for s in real)
 
     @staticmethod
@@ -431,7 +423,7 @@ class ReportDataBuilder:
         items: List[Dict[str, Any]] = []
         for entry in entries:
             fact = entry.get('fact')
-            srcs = [s for s in entry.get('sources', []) if s not in _INTERNAL_LABELS]
+            srcs = [s for s in entry.get('sources', []) if s not in INTERNAL_SOURCE_LABELS]
             for v in (fact if isinstance(fact, list) else [fact]):
                 if v is None:
                     continue
@@ -582,7 +574,7 @@ class ReportDataBuilder:
     def _vernacular_table(self, entries: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         """Vernacular/common names → one table grouped by language, each row a
         language name + the comma-joined names (the UI's grouped display)."""
-        from frontend.utils.flags import normalize_language_name
+        from core.utils.flags import normalize_language_name
 
         groups: Dict[str, Dict[str, Any]] = {}
         order: List[str] = []
@@ -616,7 +608,7 @@ class ReportDataBuilder:
     def _countries_table(self, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Distribution countries → a table. Prefers normalized_countries
         ({iso2, status}); falls back to present_in_countries (names, no status)."""
-        from frontend.utils.flags import country_code_to_name
+        from core.utils.flags import country_code_to_name
 
         nc = self._best_entry(fields.get('normalized_countries', []))
         if nc and isinstance(nc.get('fact'), list):
@@ -812,7 +804,7 @@ class ReportDataBuilder:
                 quote = (e.get('source_quote') or e.get('value') or '')
                 quote = ' '.join(str(quote).split()).strip()
                 source = (e.get('source') or 'Research Source').strip()
-                if not quote or source in _INTERNAL_LABELS:
+                if not quote or source in INTERNAL_SOURCE_LABELS:
                     continue
                 key = (quote.lower(), source.lower())
                 if key in seen:
@@ -876,13 +868,13 @@ class ReportDataBuilder:
         translated_titles = self._get_translated_source_titles(universal_id)
 
         all_db_keys = set(_DB_FULL_NAMES.keys())
-        visible_sources = [s for s in sources if s not in _INTERNAL_LABELS]
+        visible_sources = [s for s in sources if s not in INTERNAL_SOURCE_LABELS]
 
         db_sources = [s for s in visible_sources if s in all_db_keys]
         research_sources: List[tuple] = []
         seen_citation_titles: set = set()
         for s in visible_sources:
-            if s in all_db_keys or s in _INTERNAL_LABELS:
+            if s in all_db_keys or s in INTERNAL_SOURCE_LABELS:
                 continue
             citation = title_to_citation.get(s.strip().lower())
             if citation:

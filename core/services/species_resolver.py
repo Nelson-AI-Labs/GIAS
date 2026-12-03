@@ -35,6 +35,7 @@ Usage:
 import json
 from typing import Dict, List, Any, Optional
 from core.utils.cache_manager import get_cache_manager
+from core.utils.json_io import write_json_atomic
 
 
 def resolve_species(
@@ -75,8 +76,7 @@ def resolve_species(
     print(f"  [species_resolver] Resolving '{user_input}'...")
     result = _build_resolution(user_input)
 
-    with open(cache_file, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2)
+    write_json_atomic(cache_file, result, ensure_ascii=True)
 
     return result
 

@@ -9,16 +9,9 @@ State initialization and migration for the research interface.
 import uuid
 import streamlit as st
 from core.dashboard.dashboard_tools import (
-    get_taxonomic_data,
-    get_morphological_data,
-    get_physiological_data,
-    get_distribution_data,
-    get_environmental_data,
-    get_conservation_data,
     get_species_interactions_data,
     get_impacts_data,
     get_management_data,
-    get_economic_utilisation_data,
     get_detection_monitoring_data,
     get_all_database_links_with_species,
     get_available_databases,
@@ -34,16 +27,9 @@ TOPIC_TO_DASHBOARD_CARD = StandardTopicRegistry.get_dashboard_card_mapping()
 # Mapping of data fetch functions to dashboard cards
 # Keys match the dashboard_card values from the topic registry
 FETCHER_MAP = {
-    'taxonomic': get_taxonomic_data,
-    'morphological': get_morphological_data,
-    'physiological': get_physiological_data,
-    'distribution': get_distribution_data,
-    'environmental': get_environmental_data,
-    'conservation': get_conservation_data,
     'species_interactions': get_species_interactions_data,
     'impacts': get_impacts_data,
     'management_biosecurity': get_management_data,
-    'economic_utilisation': get_economic_utilisation_data,
     'detection_monitoring': get_detection_monitoring_data
 }
 
@@ -74,6 +60,17 @@ DATABASE_INFO_MAP = {
 # Anchor topics - loaded from centralized registry (underscore format internally)
 # Taxonomic Identity is excluded: it's populated from databases (DCP), not PDF extraction
 ANCHOR_TOPICS = [t for t in StandardTopicRegistry.get_all_topic_keys() if t != 'taxonomic_identity']
+
+# A research round runs inside the Streamlit script, so any widget click reruns
+# the script and cuts the round off (#102). A click queues the round here and
+# reruns; that run draws the topic and filter controls disabled, then runs it.
+# Kept outside research_state so the workspace snapshot never restores it.
+ROUND_REQUEST_KEY = "research_round_request"
+
+
+def round_running() -> bool:
+    """True while a queued research round is running in this script run."""
+    return ROUND_REQUEST_KEY in st.session_state
 
 
 def initialize_research_state_with_dcp_sources(species_name, universal_id):

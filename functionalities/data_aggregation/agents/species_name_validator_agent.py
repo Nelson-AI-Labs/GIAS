@@ -13,32 +13,10 @@ Handles:
 
 import json
 from typing import Dict, Any
-from pydantic import BaseModel, Field
 from haystack import component
 from haystack.dataclasses import ChatMessage
 from functionalities.extraction.utils.json_parser import recover_json_from_response
 from core.utils.generator_factory import create_generator
-
-
-class SpeciesValidationResponse(BaseModel):
-    """Pydantic model for Mistral AI response validation."""
-
-    class Config:
-        """Reject any field not declared on the model."""
-        extra = "forbid"
-
-    corrected_name: str = Field(
-        description="Corrected scientific name in Latin binomial format (Genus species)"
-    )
-    translation_applied: bool = Field(
-        description="Whether common name to Latin translation was performed"
-    )
-    confidence: str = Field(
-        description="Confidence level: high, medium, or low"
-    )
-    explanation: str = Field(
-        description="Brief plain-text explanation without special formatting characters"
-    )
 
 
 @component
@@ -74,13 +52,13 @@ class SpeciesNameValidatorAgent:
 
         Examples:
             >>> agent = SpeciesNameValidatorAgent()
-            >>> result = agent.validate("Red Swamp Crayfish")
+            >>> result = agent.run("Red Swamp Crayfish")
             >>> print(result['corrected_name'])
             'Procambarus clarkii'
             >>> print(result['translation_applied'])
             True
 
-            >>> result = agent.validate("Procamabrus clarkii")  # misspelled
+            >>> result = agent.run("Procamabrus clarkii")  # misspelled
             >>> print(result['corrected_name'])
             'Procambarus clarkii'
             >>> print(result['translation_applied'])

@@ -15,12 +15,16 @@ import re
 from typing import Any, Dict
 
 
+# Internal processing labels: never shown or cited as sources in the report (#53).
+INTERNAL_SOURCE_LABELS = frozenset({'AI-normalization', 'Unknown', 'Research Source'})
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # ISO 3166-1 alpha-2 → full country name
 # Covers all codes that appear in GBIF/EASIN/WRiMS/IUCN datasets GIAS queries.
 # Note: GE = Georgia (not Germany); DE = Germany.
 # ──────────────────────────────────────────────────────────────────────────────
-_ISO2_COUNTRY: Dict[str, str] = {
+ISO2_COUNTRY: Dict[str, str] = {
     "AD": "Andorra", "AE": "United Arab Emirates", "AF": "Afghanistan",
     "AL": "Albania", "AM": "Armenia", "AO": "Angola", "AR": "Argentina",
     "AT": "Austria", "AU": "Australia", "AZ": "Azerbaijan",
@@ -70,7 +74,7 @@ _ISO2_COUNTRY: Dict[str, str] = {
 # ──────────────────────────────────────────────────────────────────────────────
 # NUTS / EU Outermost Region codes → human-readable names
 # ──────────────────────────────────────────────────────────────────────────────
-_NUTS_OUTERMOST: Dict[str, str] = {
+NUTS_OUTERMOST: Dict[str, str] = {
     "FRY1": "Guadeloupe (FR)", "FRY2": "Martinique (FR)",
     "FRY3": "French Guiana (FR)", "FRY4": "Mayotte (FR)",
     "FRY5": "Réunion (FR)",
@@ -186,12 +190,12 @@ def resolve_value(value: Any) -> Any:
     - else → pass through
     """
     if isinstance(value, str):
-        if _ISO2_RE.match(value) and value in _ISO2_COUNTRY:
-            return _ISO2_COUNTRY[value]
+        if _ISO2_RE.match(value) and value in ISO2_COUNTRY:
+            return ISO2_COUNTRY[value]
         if _ISO639_RE.match(value) and value in _ISO639_2:
             return _ISO639_2[value]
-        if value in _NUTS_OUTERMOST:
-            return _NUTS_OUTERMOST[value]
+        if value in NUTS_OUTERMOST:
+            return NUTS_OUTERMOST[value]
         return value
 
     if isinstance(value, list):

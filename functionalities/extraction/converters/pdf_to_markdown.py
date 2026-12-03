@@ -4,35 +4,78 @@
 """
 PDF to Markdown Converter Component
 
-Converts PDF bytes to markdown-formatted text for AI processing.
-Uses pymupdf (fitz) for table-aware extraction and falls back to pypdf for plain text.
+Converts PDF bytes to markdown with Mistral OCR, which also handles scanned
+pages, keeps reading order and returns tables as markdown. Output is one
+"## Page N" section per page, the structure the paragraph resolver uses.
 
-Requirements:
-    pip install pymupdf pypdf
-
-Note: This is a text extractor. For scanned PDFs (image-only), OCR would be needed.
+There is no text-layer fallback (#90): it scored far lower on the quality
+fixtures (#83: must-find facts 36% vs 46%), so an OCR failure is reported as a
+clear error instead of silently producing worse text.
 """
 
-import io
-from typing import Dict, Any, Optional
+import base64
+import hashlib
+import re
+from typing import Dict, Any, List, Optional, Tuple
 from haystack import component
 
-try:
-    from pypdf import PdfReader
-    _PYPDF_AVAILABLE = True
-except ImportError:
-    _PYPDF_AVAILABLE = False
+from core.utils.bounded_cache import BoundedCache
+from core.utils.config_loader import get_api_key
+from core.utils.http_client import http_post
 
-try:
-    import pymupdf as fitz
-    _FITZ_AVAILABLE = True
-except ImportError:
-    _FITZ_AVAILABLE = False
+_OCR_URL = "https://api.mistral.ai/v1/ocr"
+_OCR_MODEL = "mistral-ocr-latest"
+_OCR_TIMEOUT_S = 300
+_IMAGE_REF = re.compile(r"!\[[^\]]*\]\([^)]*\)")  # OCR image placeholders: ![img-0.jpeg](img-0.jpeg)
 
-if not _PYPDF_AVAILABLE and not _FITZ_AVAILABLE:
-    raise ImportError(
-        "At least one of pypdf or pymupdf is required for PDF processing."
-    )
+
+# Recent OCR results, so re-preparing the same PDF (e.g. a later extraction run on
+# the same upload) does not pay for OCR again.
+_OCR_CACHE = BoundedCache(max_items=32)  # key: sha256 of the PDF bytes
+
+
+def _ocr_pages(pdf_bytes: bytes) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Markdown per page and the figures from Mistral OCR, cached per PDF."""
+    key = hashlib.sha256(pdf_bytes).hexdigest()
+    result = _OCR_CACHE.get(key)
+    if result is None:
+        result = _request_ocr(pdf_bytes)
+        _OCR_CACHE.put(key, result)
+    return result
+
+
+def _request_ocr(pdf_bytes: bytes) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Markdown per page from Mistral OCR, in page order (API pages are 0-based),
+    plus the figures it cropped out of the pages.
+
+    Image placeholders are removed from the text, so the text the pipelines see
+    is the same with or without figures; the figures are kept separately for a
+    document viewer (#98). Each: {page (1-based), id, bbox [x0, y0, x1, y1] in
+    page pixels, image_base64 (data URI)}.
+    """
+    body = {
+        "model": _OCR_MODEL,
+        "document": {
+            "type": "document_url",
+            "document_url": "data:application/pdf;base64," + base64.b64encode(pdf_bytes).decode(),
+        },
+        "include_image_base64": True,
+    }
+    response = http_post(_OCR_URL, json=body, timeout=_OCR_TIMEOUT_S,
+                         headers={"Authorization": f"Bearer {get_api_key('MISTRAL_API_KEY')}"})
+    response.raise_for_status()
+    pages = sorted(response.json().get("pages", []), key=lambda p: p.get("index", 0))
+    texts = [_IMAGE_REF.sub("", p.get("markdown", "")).strip() for p in pages]
+    figures = [
+        {"page": page_num, "id": img.get("id"),
+         "bbox": [img.get("top_left_x"), img.get("top_left_y"),
+                  img.get("bottom_right_x"), img.get("bottom_right_y")],
+         "image_base64": img["image_base64"]}
+        for page_num, p in enumerate(pages, start=1)
+        for img in p.get("images") or []
+        if img.get("image_base64")
+    ]
+    return texts, figures
 
 
 @component
@@ -54,7 +97,8 @@ class PDFToMarkdownConverter:
         extraction_status=str,
         error_message=Optional[str],
         page_count=int,
-        character_count=int
+        character_count=int,
+        figures=List[Dict[str, Any]]
     )
     def run(
         self,
@@ -79,11 +123,20 @@ class PDFToMarkdownConverter:
         if self.progress_callback:
             self.progress_callback("Converting PDF")
         try:
-            # Create PDF reader from bytes
-            pdf_file = io.BytesIO(pdf_bytes)
-            pdf_reader = PdfReader(pdf_file)
+            try:
+                pages, figures = _ocr_pages(pdf_bytes)
+            except Exception as e:
+                print(f"[PDFConverter] OCR failed: {e}")
+                return {
+                    "markdown_text": "",
+                    "extraction_status": "failed",
+                    "error_message": f"Text recognition (OCR) is unavailable, please try again later ({e})",
+                    "page_count": 0,
+                    "character_count": 0,
+                    "figures": []
+                }
 
-            page_count = len(pdf_reader.pages)
+            page_count = len(pages)
 
             if page_count == 0:
                 return {
@@ -91,7 +144,8 @@ class PDFToMarkdownConverter:
                     "extraction_status": "failed",
                     "error_message": "PDF contains no pages",
                     "page_count": 0,
-                    "character_count": 0
+                    "character_count": 0,
+                    "figures": []
                 }
 
             # Build markdown document
@@ -104,26 +158,9 @@ class PDFToMarkdownConverter:
                     markdown_parts.append(f"**Source:** {source_metadata['url']}\n")
                 markdown_parts.append("\n---\n\n")
 
-            # Extract text from each page.
-            # pymupdf preferred over pypdf — better unicode/ligature handling.
-            # Table detection intentionally removed: find_tables() misdetects
-            # figures as tables, injecting garbage pipe-table markdown that
-            # pollutes retrieval with study-specific noise unusable for IAS management.
-            if _FITZ_AVAILABLE:
-                fitz_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                for page_num in range(len(fitz_doc)):
-                    page_text = fitz_doc[page_num].get_text("text")
-                    if page_text.strip():
-                        markdown_parts.append(f"## Page {page_num + 1}\n\n")
-                        markdown_parts.append(f"{self._clean_text(page_text)}\n\n")
-                fitz_doc.close()
-            else:
-                for page_num, page in enumerate(pdf_reader.pages, start=1):
-                    page_text = page.extract_text()
-                    if page_text.strip():
-                        markdown_parts.append(f"## Page {page_num}\n\n")
-                        cleaned_text = self._clean_text(page_text)
-                        markdown_parts.append(f"{cleaned_text}\n\n")
+            for page_num, page_text in enumerate(pages, start=1):
+                if page_text.strip():
+                    markdown_parts.append(f"## Page {page_num}\n\n{page_text}\n\n")
 
             # Combine all parts
             markdown_text = "".join(markdown_parts)
@@ -134,9 +171,10 @@ class PDFToMarkdownConverter:
                 return {
                     "markdown_text": markdown_text,
                     "extraction_status": "failed",
-                    "error_message": "Extracted text is too short - PDF may be image-based or corrupted",
+                    "error_message": "OCR found almost no text in this PDF - it may be empty or corrupted",
                     "page_count": page_count,
-                    "character_count": character_count
+                    "character_count": character_count,
+                    "figures": []
                 }
 
             return {
@@ -144,7 +182,8 @@ class PDFToMarkdownConverter:
                 "extraction_status": "success",
                 "error_message": None,
                 "page_count": page_count,
-                "character_count": character_count
+                "character_count": character_count,
+                "figures": figures
             }
 
         except Exception as e:
@@ -153,66 +192,6 @@ class PDFToMarkdownConverter:
                 "extraction_status": "failed",
                 "error_message": f"PDF extraction error: {str(e)}",
                 "page_count": 0,
-                "character_count": 0
+                "character_count": 0,
+                "figures": []
             }
-
-    def _clean_text(self, text: str) -> str:
-        """
-        Clean extracted text to improve readability.
-
-        Args:
-            text: Raw extracted text from PDF
-
-        Returns:
-            Cleaned text with improved formatting
-        """
-        import re as _re
-        _LINE_NUMBER = _re.compile(r'^\d{1,4}$')
-
-        # Remove excessive whitespace; drop bare PDF line-number artefacts
-        lines = text.split('\n')
-        cleaned_lines = []
-
-        for line in lines:
-            line = line.strip()
-            # Drop standalone numeric lines — PDF extractors emit page line numbers
-            # (e.g. "486\n487\n") as separate lines that corrupt retrieved passages.
-            if line and _LINE_NUMBER.match(line):
-                continue
-            if line:
-                cleaned_lines.append(line)
-
-        # Rejoin with single newlines
-        cleaned_text = '\n'.join(cleaned_lines)
-
-        # Replace multiple spaces with single space
-        import re
-        cleaned_text = re.sub(r' +', ' ', cleaned_text)
-
-        # Try to detect section headers and format them as markdown headers.
-        # paragraph_resolver skips any segment starting with '#', so marking
-        # headings here prevents them from being indexed as extractable paragraphs.
-        formatted_lines = []
-        for line in cleaned_text.split('\n'):
-            # ALL-CAPS short lines (e.g. "INTRODUCTION", "RESULTS")
-            # Exclude lines that start with a digit — these are page footers like
-            # "188 F. GHERARDI" that PDF extractors emit at the bottom of each page.
-            is_allcaps_header = (
-                len(line) < 80
-                and line.isupper()
-                and len(line.split()) <= 10
-                and not re.match(r'^\d', line)
-            )
-            # Numbered section headings: "4. Conclusions", "2.1 Materials and Methods"
-            # Requires a capital letter after the number so "30 degrees..." doesn't match.
-            is_numbered_header = (
-                bool(re.match(r'^\d+(\.\d+)*\.?\s+[A-Z]', line))
-                and len(line.split()) <= 10
-                and len(line) < 80
-            )
-            if is_allcaps_header or is_numbered_header:
-                formatted_lines.append(f"\n### {line}\n")
-            else:
-                formatted_lines.append(line)
-
-        return '\n'.join(formatted_lines)

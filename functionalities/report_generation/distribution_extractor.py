@@ -20,10 +20,7 @@ The structured rows feed the report's occurrence-records appendix table.
 from typing import Dict, Any, List, Set
 from haystack import component
 
-# E3.4: Continent and supra-national region names that add no value at the
-# country-level distribution table. "Formosa" is the pre-1945 name for Taiwan;
-# "GE" is Georgia (not Germany) — these are ISO/GBIF artefacts.
-_INTERNAL_SOURCES: Set[str] = {'AI-normalization', 'Unknown', 'Research Source'}
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 
 def _add_provenance(provenance: Dict[str, list], rec: Dict[str, Any]) -> None:
     """Accumulate where a datapoint came from as {database: [contributing datasets]}.
@@ -35,10 +32,10 @@ def _add_provenance(provenance: Dict[str, list], rec: Dict[str, Any]) -> None:
     """
     src = (rec.get("source") or "").strip()
     database = (rec.get("database") or "").strip() or src
-    if not database or database in _INTERNAL_SOURCES:
+    if not database or database in INTERNAL_SOURCE_LABELS:
         return
     datasets = provenance.setdefault(database, [])
-    if src and src != database and src not in _INTERNAL_SOURCES and src not in datasets:
+    if src and src != database and src not in INTERNAL_SOURCE_LABELS and src not in datasets:
         datasets.append(src)
 
 
@@ -62,6 +59,9 @@ def _format_provenance(provenance: Dict[str, list]) -> List[Dict[str, str]]:
     return out
 
 
+# E3.4: Continent and supra-national region names that add no value at the
+# country-level distribution table. "Formosa" is the pre-1945 name for Taiwan;
+# "GE" is Georgia (not Germany) — these are ISO/GBIF artefacts.
 _CONTINENT_BLOCKLIST: Set[str] = {
     "Africa", "Oceania", "North America", "Middle America", "Caribbean",
     "South America", "Central America", "Asia", "Europe", "Antarctica",

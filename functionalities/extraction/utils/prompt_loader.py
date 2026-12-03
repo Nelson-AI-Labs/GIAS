@@ -10,9 +10,27 @@ Consolidates prompt loading from session cache, topic registry, and context regi
 
 import os
 from pathlib import Path
-from typing import Optional, Tuple, Dict
+from typing import Optional, Tuple, Dict, List
 
 from core.utils.session_context import get_session_cache_subdirectory
+
+
+def format_synonym_note(species_name: str, synonym_list: Optional[List[str]]) -> str:
+    """
+    Prompt note telling the LLM which names refer to the target species.
+
+    Shared by the extraction and verification prompts so a paper using an older
+    name (e.g. Cambarus clarkii) is neither skipped nor rejected as wrong_species.
+    Returns "" when there are no synonyms beyond the accepted name.
+    """
+    if not synonym_list or len(synonym_list) <= 1:
+        return ""
+    names = ", ".join(f"*{s}*" for s in synonym_list)
+    return (
+        f"**The target species may appear under any of these valid name variants:** {names}\n"
+        f"All of these refer to the same species. Treat information attributed to any of "
+        f"these names as information about **{species_name}**."
+    )
 
 
 def normalize_topic_name(topic: str) -> str:

@@ -127,7 +127,7 @@
       <a class="toc__row" href="#sec-{{ loop.index }}"><span class="toc__no">{{ '%02d'|format(loop.index) }}</span>{{ sec.title }}</a>
       {% endfor %}
       {% if report.management_priority and report.management_priority.rows %}
-      <a class="toc__row" href="#sec-mgmt"><span class="toc__no">M</span>Management priority</a>{% endif %}
+      <a class="toc__row" href="#sec-mgmt"><span class="toc__no">M</span>Management methods</a>{% endif %}
       {% if report.appendix.records %}
       <a class="toc__row" href="#sec-appendix"><span class="toc__no">A</span>Appendix · occurrence records</a>{% endif %}
       {% if report.include.provenance %}
@@ -290,11 +290,11 @@
     </div>
     {% endfor %}
 
-    {# ---------- MANAGEMENT PRIORITY matrix (salvaged from report_formatter) ---------- #}
+    {# ---------- MANAGEMENT METHODS table (from report_formatter) ---------- #}
     {% if report.management_priority and report.management_priority.rows %}
-    <div class="section" id="sec-mgmt" data-screen-label="Management priority">
+    <div class="section" id="sec-mgmt" data-screen-label="Management methods">
       <div class="sec"><div class="sec-row"><span class="sec-no">M</span>
-        <div><h2>Management priority</h2></div></div><div class="sec-rule"></div></div>
+        <div><h2>Management methods</h2></div></div><div class="sec-rule"></div></div>
       <table class="tbl">
         <thead><tr>{% for c in report.management_priority.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
         <tbody>

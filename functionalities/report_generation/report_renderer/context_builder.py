@@ -22,13 +22,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from functionalities.report_generation.display_utils import INTERNAL_SOURCE_LABELS
 from functionalities.report_generation.report_formatter import ReportDataBuilder
 from functionalities.report_generation.report_renderer import phylopic
 
 logger = logging.getLogger(__name__)
 
 _PIPELINE_VERSION = "GuardIAS RGP v2.0"
-_INTERNAL_LABELS = {'AI-normalization', 'Unknown', 'Research Source'}
 
 
 # =====================================================================
@@ -121,7 +121,7 @@ def build_report_context(
             "clouds": [external_ids], "tables": [], "notes": [], "evidence": [],
         })
 
-    visible_sources = [s for s in all_sources if s not in _INTERNAL_LABELS]
+    visible_sources = [s for s in all_sources if s not in INTERNAL_SOURCE_LABELS]
     kpis = builder.build_kpis(cleaned_data, len(visible_sources))
 
     # References + the per-source cross-reference handles fact chips link to.
@@ -306,6 +306,10 @@ def _tone_for(label: str, value: str) -> str:
     return "tone-ink"
 
 
+# Wikimedia thumbnails are well under this; anything bigger is not a cover photo.
+_MAX_COVER_PHOTO_BYTES = 10 * 1024 * 1024
+
+
 def _cover_photo(species_name: str, universal_id: str, assets_dir: Path) -> tuple[str, str]:
     """Download a CC species photo locally; return (file_uri, credit) or ('','')."""
     try:
@@ -317,14 +321,27 @@ def _cover_photo(species_name: str, universal_id: str, assets_dir: Path) -> tupl
         if not image_url:
             return "", ""
         dest = assets_dir / "species_photo.jpg"
-        resp = requests.get(
+        with requests.get(
             image_url,
             headers={"User-Agent": f"GuardIAS/1.0 (contact: {get_contact_email()})",
                      "Accept": "image/*"},
             timeout=15,
-        )
-        resp.raise_for_status()
-        dest.write_bytes(resp.content)
+            stream=True,
+        ) as resp:
+            resp.raise_for_status()
+            # A 200 can still be an HTML error page; WeasyPrint would then get a
+            # broken "jpg". Stream with a cap so a huge body never sits in memory.
+            content_type = resp.headers.get("Content-Type", "")
+            if not content_type.startswith("image/"):
+                logger.warning("Cover photo for %r is %r, not an image", species_name, content_type)
+                return "", ""
+            data = bytearray()
+            for chunk in resp.iter_content(64 * 1024):
+                data += chunk
+                if len(data) > _MAX_COVER_PHOTO_BYTES:
+                    logger.warning("Cover photo for %r exceeds %d bytes", species_name, _MAX_COVER_PHOTO_BYTES)
+                    return "", ""
+        dest.write_bytes(bytes(data))
         return dest.as_uri(), "Wikimedia Commons (CC)"
     except Exception as e:
         logger.warning("Cover photo fetch failed for %r: %s", species_name, e)

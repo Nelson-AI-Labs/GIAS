@@ -9,7 +9,7 @@ Layout: 3-column chip grid for anchor topics + BETA card for custom topics below
 """
 
 import streamlit as st
-from frontend.pages.research.research_state import TOPIC_DESCRIPTIONS
+from frontend.pages.research.research_state import TOPIC_DESCRIPTIONS, round_running
 from core.cache_layer.categorized_data_helpers import load_categorized_data_by_id, count_topic_stats
 
 # Import custom topic interpreter from extraction system
@@ -226,9 +226,10 @@ def show_topic_selection_with_counters():
                         placeholder="Describe a custom topic…",
                         key="custom_topic_input",
                         label_visibility="collapsed",
+                        disabled=round_running(),
                     )
                 with btn_col:
-                    if st.button("+ Add", key="add_custom_topic"):
+                    if st.button("+ Add", key="add_custom_topic", disabled=round_running()):
                         if new_topic and new_topic not in custom_topics and new_topic not in anchor_topics:
                             species_name = (
                                 st.session_state.get('standardized_species_name')
@@ -287,7 +288,7 @@ def _render_topic_checkbox(research_state, topic, cat_fields, is_anchor=True):
         f"**{topic.title()}**",
         key=f"topic_checkbox_{topic}",
         help=help_text,
-        disabled=is_researched,
+        disabled=is_researched or round_running(),
     )
     if not is_researched:
         if checked and topic not in research_state['selected_for_next_run']:
@@ -315,7 +316,7 @@ def _render_custom_topic_checkbox(research_state, topic, cat_fields):
     checkbox_col, delete_col = st.columns([4, 1])
 
     with checkbox_col:
-        checked = st.checkbox(topic, key=f"topic_checkbox_{topic}", disabled=is_researched)
+        checked = st.checkbox(topic, key=f"topic_checkbox_{topic}", disabled=is_researched or round_running())
         if not is_researched:
             if checked and topic not in research_state['selected_for_next_run']:
                 research_state['selected_for_next_run'].append(topic)
@@ -323,7 +324,8 @@ def _render_custom_topic_checkbox(research_state, topic, cat_fields):
                 research_state['selected_for_next_run'].remove(topic)
 
     with delete_col:
-        if st.button("", key=f"delete_topic_{topic}", help="Delete this custom topic", icon=":material/delete:"):
+        if st.button("", key=f"delete_topic_{topic}", help="Delete this custom topic", icon=":material/delete:",
+                     disabled=round_running()):
             research_state['custom_topics'].remove(topic)
             if topic in research_state['topic_sources']:
                 del research_state['topic_sources'][topic]

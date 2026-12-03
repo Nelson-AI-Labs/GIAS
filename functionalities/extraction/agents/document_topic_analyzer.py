@@ -77,13 +77,13 @@ For each topic listed above, determine relevance based ONLY on the TOC.
 - 0.0-0.2: No relevance - topic not indicated in TOC
 
 **Output Format (JSON only):**
-{{
-  "topic_key": {{
+{
+  "topic_key": {
     "score": 0.85,
     "reasoning": "Section 3.1 'Topic Name' directly covers this"
-  }},
+  },
   ...
-}}
+}
 
 **CRITICAL INSTRUCTIONS:**
 - Return ONLY valid JSON (no text before or after)
@@ -127,10 +127,11 @@ For each topic listed above, determine relevance based ONLY on the TOC.
 
             topic_definitions = self._format_topics_for_prompt(standard_topics, custom_topics)
 
-            prompt = self.prompt_template.format(
-                toc_text=toc_text,
-                topic_definitions=topic_definitions
-            )
+            # Plain replace, not str.format: the template holds a literal JSON
+            # example, and format() would choke on its braces.
+            prompt = (self.prompt_template
+                      .replace("{toc_text}", toc_text)
+                      .replace("{topic_definitions}", topic_definitions))
 
             messages = [ChatMessage.from_user(prompt)]
             result = self.generator.run(messages=messages)
@@ -197,17 +198,28 @@ For each topic listed above, determine relevance based ONLY on the TOC.
         """Parse AI response into topic suggestions using shared json_parser utility."""
         try:
             suggestions, _ = recover_json_from_response(response_text)
-            return {
-                topic_key: {
-                    "score": float(data["score"]),
-                    "reasoning": data.get("reasoning", "No reasoning provided"),
-                }
-                for topic_key, data in suggestions.items()
-                if isinstance(data, dict) and "score" in data
-            }
         except Exception as e:
             logger.warning("Failed to parse topic suggestions: %s", e)
             return {}
+        if not isinstance(suggestions, dict):
+            return {}
+
+        # Convert scores per topic: one malformed score skips that topic only,
+        # instead of discarding every suggestion.
+        parsed = {}
+        for topic_key, data in suggestions.items():
+            if not (isinstance(data, dict) and "score" in data):
+                continue
+            try:
+                score = float(data["score"])
+            except (TypeError, ValueError):
+                logger.warning("Skipping topic %s: non-numeric score %r", topic_key, data["score"])
+                continue
+            parsed[topic_key] = {
+                "score": score,
+                "reasoning": data.get("reasoning", "No reasoning provided"),
+            }
+        return parsed
 
 
 def analyze_document_topics(

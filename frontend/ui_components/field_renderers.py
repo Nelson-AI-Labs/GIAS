@@ -748,18 +748,3 @@ def render_category_section(
     for field_name, field_values in category_data.items():
         render_field(field_name, field_values)
         st.markdown("---")  # Separator between fields
-
-
-# ============================================================================
-# RESEARCH DATA RENDERERS (Re-exported for backward compatibility)
-# ============================================================================
-# Research data renderers have been moved to research_renderers.py since they
-# handle a different data format (extracted data) from categorized data.
-# They are re-exported here for backward compatibility.
-
-from frontend.ui_components.research_renderers import (
-    render_extracted_field,
-    render_extracted_data_category,
-    render_all_extracted_data_for_topic,
-    convert_extracted_to_categorized_format,
-)

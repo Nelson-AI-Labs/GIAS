@@ -44,6 +44,7 @@ import streamlit as st
 import pandas as pd
 from typing import Dict, List, Any, Optional, Tuple
 from frontend.utils.icons import glyph_svg
+from core.utils.country_codes import ISO2_TO_ISO3, ISO3_TO_ISO2
 
 # Shipped ISO-3 world-country polygons (used for country-name → ISO-3 resolution)
 _GEOJSON_PATH = Path(__file__).resolve().parents[2] / "core" / "assets" / "world_countries.geojson"
@@ -65,8 +66,8 @@ COLOR_MAP: Dict[str, str] = {
     "NATIVE":     "#2ecc71",
     "INTRODUCED": "#dc2626",
     "UNCERTAIN":  "#f39c12",
-    # Magenta — distinct from INTRODUCED red and the purple literature outline.
-    "CONFLICT":   "#db2777",
+    # Dark brown — magenta read as introduced red (#99).
+    "CONFLICT":   "#6b3f1d",
 }
 
 LEGEND_LABELS: Dict[str, str] = {
@@ -188,55 +189,8 @@ def country_name_to_iso2(name: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 # ISO-2 ↔ ISO-3 conversion (ISO-3 required by Plotly / the GeoJSON feature ids)
 # ---------------------------------------------------------------------------
+# Tables live in core/utils/country_codes.py (shared with the geo normalizer).
 
-ISO2_TO_ISO3: Dict[str, str] = {
-        'AT': 'AUT', 'BE': 'BEL', 'CH': 'CHE', 'CZ': 'CZE', 'DE': 'DEU',
-        'ES': 'ESP', 'FR': 'FRA', 'HU': 'HUN', 'IE': 'IRL', 'IL': 'ISR',
-        'IM': 'IMN', 'IT': 'ITA', 'JE': 'JEY', 'LU': 'LUX', 'NL': 'NLD',
-        'NO': 'NOR', 'PL': 'POL', 'PT': 'PRT', 'SE': 'SWE', 'GB': 'GBR',
-        'DK': 'DNK', 'FI': 'FIN', 'GR': 'GRC', 'IS': 'ISL', 'LI': 'LIE',
-        'MT': 'MLT', 'MC': 'MCO', 'SM': 'SMR', 'VA': 'VAT', 'AD': 'AND',
-        'AL': 'ALB', 'BA': 'BIH', 'BG': 'BGR', 'HR': 'HRV', 'CY': 'CYP',
-        'EE': 'EST', 'FO': 'FRO', 'GI': 'GIB', 'GL': 'GRL', 'GG': 'GGY',
-        'RS': 'SRB', 'ME': 'MNE', 'MK': 'MKD', 'RO': 'ROU', 'SI': 'SVN',
-        'SK': 'SVK', 'TR': 'TUR', 'UA': 'UKR', 'BY': 'BLR', 'MD': 'MDA',
-        'LT': 'LTU', 'LV': 'LVA',
-        'US': 'USA', 'CA': 'CAN', 'MX': 'MEX', 'BR': 'BRA', 'AR': 'ARG',
-        'CL': 'CHL', 'CO': 'COL', 'PE': 'PER', 'VE': 'VEN', 'AU': 'AUS',
-        'NZ': 'NZL', 'ZA': 'ZAF', 'EG': 'EGY', 'MA': 'MAR', 'DZ': 'DZA',
-        'TN': 'TUN', 'LY': 'LBY', 'JP': 'JPN', 'CN': 'CHN', 'IN': 'IND',
-        'KR': 'KOR', 'TH': 'THA', 'VN': 'VNM', 'ID': 'IDN', 'MY': 'MYS',
-        'PH': 'PHL', 'SG': 'SGP', 'BD': 'BGD', 'PK': 'PAK', 'IR': 'IRN',
-        'IQ': 'IRQ', 'SA': 'SAU', 'AE': 'ARE', 'OM': 'OMN', 'YE': 'YEM',
-        'KW': 'KWT', 'QA': 'QAT', 'BH': 'BHR', 'JO': 'JOR', 'LB': 'LBN',
-        'SY': 'SYR', 'PS': 'PSE', 'RU': 'RUS', 'KZ': 'KAZ', 'UZ': 'UZB',
-        'TM': 'TKM', 'TJ': 'TJK', 'KG': 'KGZ', 'AF': 'AFG', 'MN': 'MNG',
-        'KP': 'PRK', 'TW': 'TWN', 'HK': 'HKG', 'MO': 'MAC', 'MM': 'MMR',
-        'LA': 'LAO', 'KH': 'KHM', 'BN': 'BRN', 'TL': 'TLS', 'FJ': 'FJI',
-        'PG': 'PNG', 'NC': 'NCL', 'PF': 'PYF', 'WS': 'WSM', 'TO': 'TON',
-        'VU': 'VUT', 'SB': 'SLB', 'KI': 'KIR', 'TV': 'TUV', 'NR': 'NRU',
-        'PW': 'PLW', 'FM': 'FSM', 'MH': 'MHL', 'CK': 'COK', 'NU': 'NIU',
-        'TK': 'TKL', 'WF': 'WLF', 'AS': 'ASM', 'GU': 'GUM', 'MP': 'MNP',
-        'PR': 'PRI', 'VI': 'VIR', 'VG': 'VGB', 'KY': 'CYM', 'BM': 'BMU',
-        'TC': 'TCA', 'MS': 'MSR', 'AI': 'AIA', 'AG': 'ATG', 'AW': 'ABW',
-        'BS': 'BHS', 'BB': 'BRB', 'BZ': 'BLZ', 'CW': 'CUW', 'DM': 'DMA',
-        'DO': 'DOM', 'GD': 'GRD', 'GP': 'GLP', 'HT': 'HTI', 'JM': 'JAM',
-        'MQ': 'MTQ', 'KN': 'KNA', 'LC': 'LCA', 'MF': 'MAF', 'PM': 'SPM',
-        'VC': 'VCT', 'SX': 'SXM', 'TT': 'TTO', 'AO': 'AGO', 'BJ': 'BEN',
-        'BW': 'BWA', 'BF': 'BFA', 'BI': 'BDI', 'CV': 'CPV', 'CM': 'CMR',
-        'CF': 'CAF', 'TD': 'TCD', 'KM': 'COM', 'CG': 'COG', 'CD': 'COD',
-        'CI': 'CIV', 'DJ': 'DJI', 'GQ': 'GNQ', 'ER': 'ERI', 'SZ': 'SWZ',
-        'ET': 'ETH', 'GA': 'GAB', 'GM': 'GMB', 'GH': 'GHA', 'GN': 'GIN',
-        'GW': 'GNB', 'KE': 'KEN', 'LS': 'LSO', 'LR': 'LBR', 'MG': 'MDG',
-        'MW': 'MWI', 'ML': 'MLI', 'MR': 'MRT', 'MU': 'MUS', 'YT': 'MYT',
-        'MZ': 'MOZ', 'NA': 'NAM', 'NE': 'NER', 'NG': 'NGA', 'RE': 'REU',
-        'RW': 'RWA', 'SH': 'SHN', 'ST': 'STP', 'SN': 'SEN', 'SC': 'SYC',
-        'SL': 'SLE', 'SO': 'SOM', 'SS': 'SSD', 'SD': 'SDN', 'TZ': 'TZA',
-        'TG': 'TGO', 'UG': 'UGA', 'EH': 'ESH', 'ZM': 'ZMB', 'ZW': 'ZWE',
-        'BT': 'BTN', 'MV': 'MDV', 'NP': 'NPL', 'LK': 'LKA', 'GE': 'GEO',
-}
-
-ISO3_TO_ISO2: Dict[str, str] = {v: k for k, v in ISO2_TO_ISO3.items()}
 
 
 def iso2_to_iso3(iso2_code: str) -> Optional[str]:
@@ -290,7 +244,7 @@ def _labeled_status_dicts(distribution_data: Dict[str, Any]) -> List[Tuple[str, 
         ("IUCN", extract_from_iucn_countries(distribution_data.get('countries', []))),
         ("GBIF", extract_from_occurrence_sample(distribution_data.get('occurrence_sample', []))),
         ("AquaNIS", extract_from_introduction_records(distribution_data.get('introduction_records', []))),
-        ("AI-normalized", extract_from_normalized_countries(distribution_data.get('normalized_countries', []))),
+        ("Countries read from text (AI)", extract_from_normalized_countries(distribution_data.get('normalized_countries', []))),
         ("AquaNIS", extract_from_source_regions(distribution_data.get('source_regions', []))),
     ]
     dr_labeled, _ = extract_from_distribution_records(distribution_data.get('distribution_records', []))

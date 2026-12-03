@@ -9,18 +9,19 @@ Life sciences specialist with strong coverage of government publications
 Supports optional year range and open-access filtering via query parameters.
 """
 
-import html
+from core.utils.http_client import http_get
+from functionalities.source_finding.api._common import clean_title, extract_domain
 import re
 import requests
 from typing import Dict, Any, Optional
-from urllib.parse import urlparse
 
-
-def _clean_title(raw: str) -> str:
-    """Strip HTML tags and decode entities from API-returned titles."""
-    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
 
 _API_ENDPOINT = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
+
+# Europe PMC's own PDF render links refuse automated clients (#81). NIH's PMC open-data
+# bucket serves the same open-access PDFs for programmatic use, keyed by PMCID.
+# Version 1 always exists; a later corrected version is not looked up.
+_PMC_OPEN_DATA_PDF = "https://pmc-oa-opendata.s3.amazonaws.com/{pmcid}.1/{pmcid}.1.pdf"
 
 # ============================================================================
 # CORE FUNCTION
@@ -85,7 +86,7 @@ def europe_pmc_search_json(
     }
 
     try:
-        response = requests.get(_API_ENDPOINT, params=params, timeout=15)
+        response = http_get(_API_ENDPOINT, params=params, timeout=15)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:
@@ -110,7 +111,7 @@ def europe_pmc_search_json(
         if not url:
             continue  # no URL at all — skip (very rare)
 
-        domain = _extract_domain(url)
+        domain = extract_domain(url)
 
         citation_count: Optional[int] = article.get("citedByCount")
 
@@ -132,7 +133,7 @@ def europe_pmc_search_json(
         content_category = "academic"
 
         results.append({
-            "title": _clean_title(article.get("title") or ""),
+            "title": clean_title(article.get("title") or ""),
             "url": url,
             "domain": domain,
             "source_api": "europe_pmc",
@@ -285,7 +286,10 @@ def _resolve_url(
             html_url = link
 
     if pdf_url:
-        return pdf_url, True, pdf_url
+        # url keeps the Europe PMC link (opens fine in a browser); only the fetch target changes.
+        pmcid = article.get("pmcid")
+        fetch_url = _PMC_OPEN_DATA_PDF.format(pmcid=pmcid) if pmcid and "europepmc.org" in pdf_url else pdf_url
+        return pdf_url, True, fetch_url
     if html_url:
         return html_url, False, None
     if doi:
@@ -296,14 +300,6 @@ def _resolve_url(
         return f"https://europepmc.org/article/MED/{pmid}", False, None
 
     return None, False, None
-
-
-def _extract_domain(url: str) -> str:
-    try:
-        netloc = urlparse(url).netloc
-        return netloc.replace("www.", "") if netloc else ""
-    except Exception:
-        return ""
 
 
 def _parse_year(value: Any) -> Optional[int]:

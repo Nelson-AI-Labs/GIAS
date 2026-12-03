@@ -9,6 +9,7 @@ Compendium datasheet links are resolved via skos:prefLabel + cabi:compendiumData
 Endpoint: https://id.cabi.org/PoolParty/sparql/cabt
 """
 
+from core.utils.http_client import http_post
 from typing import Any, Dict
 
 import requests
@@ -54,7 +55,7 @@ WHERE {{
 def _post_sparql_json(query: str, timeout: float) -> dict[str, Any]:
     """POST a SPARQL query to the CABI endpoint and return the parsed JSON results,
     raising if the response is not the expected SPARQL-results JSON content type."""
-    resp = requests.post(
+    resp = http_post(
         CABI_SPARQL_URL,
         data={
             "query": query,

@@ -7,7 +7,7 @@ Provides utility functions for the GuardIAS frontend.
 
 Modules:
 - language_utils: Main facade for all language/country/vernacular utilities
-- flags: Single source of truth for flag generation + language-code resolution
+  (flags and language codes come from core/utils/flags.py)
 - vernacular_utils: Vernacular name processing
 - distribution_utils: Distribution/observation parsing
 - conflict_detection: Data conflict detection for dashboard

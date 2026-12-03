@@ -14,11 +14,23 @@
    3. Maps 1:1 to the pipeline data model (see report.html.jinja).
 
    Palette + type mirror tokens.css so the app and the PDF match.
-   Fonts: for offline WeasyPrint, install the TTFs and drop the
-   @import; the family names below stay the same.
+   Fonts: bundled in templates/fonts (SIL OFL 1.1, licences beside
+   them), so a styled PDF needs no network. Static TTFs from Google
+   Fonts, only the weights used below.
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@font-face{font-family:'Newsreader';font-style:normal;font-weight:400;src:url('fonts/Newsreader-400.ttf') format('truetype');}
+@font-face{font-family:'Newsreader';font-style:normal;font-weight:500;src:url('fonts/Newsreader-500.ttf') format('truetype');}
+@font-face{font-family:'Newsreader';font-style:normal;font-weight:600;src:url('fonts/Newsreader-600.ttf') format('truetype');}
+@font-face{font-family:'Newsreader';font-style:italic;font-weight:400;src:url('fonts/Newsreader-400Italic.ttf') format('truetype');}
+@font-face{font-family:'Newsreader';font-style:italic;font-weight:500;src:url('fonts/Newsreader-500Italic.ttf') format('truetype');}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:400;src:url('fonts/HankenGrotesk-400.ttf') format('truetype');}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:500;src:url('fonts/HankenGrotesk-500.ttf') format('truetype');}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:600;src:url('fonts/HankenGrotesk-600.ttf') format('truetype');}
+@font-face{font-family:'Hanken Grotesk';font-style:normal;font-weight:700;src:url('fonts/HankenGrotesk-700.ttf') format('truetype');}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:400;src:url('fonts/IBMPlexMono-400.ttf') format('truetype');}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:500;src:url('fonts/IBMPlexMono-500.ttf') format('truetype');}
+@font-face{font-family:'IBM Plex Mono';font-style:normal;font-weight:600;src:url('fonts/IBMPlexMono-600.ttf') format('truetype');}
 
 :root{
   --ocean:#136BAE; --ocean-700:#0E5589; --ocean-900:#0B3A60;
@@ -275,7 +287,7 @@ a{ color:var(--ocean-700); overflow-wrap:anywhere; }
 /* ============================================================
    GIAS EXTENSIONS  (not in the original redesign kit)
    Four blocks the kit left out but the tool must keep:
-   silhouette plate, distribution map, management-priority matrix,
+   silhouette plate, distribution map, management-methods table,
    report metadata. All obey the same flow/no-overflow rules above.
    ============================================================ */
 

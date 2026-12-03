@@ -15,7 +15,7 @@ All glyphs: line-art, 24×24 viewBox, Feather/Lucide style.
 
 Note: This module MUST NOT import from other frontend.* modules —
 it is imported by modules across the circular chain:
-  components.py → field_renderers.py → research_renderers.py
+  components.py → field_renderers.py
 """
 
 # ── glyph inner paths (no <svg> wrapper) ─────────────────────────────────────

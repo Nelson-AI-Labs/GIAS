@@ -27,10 +27,9 @@ from haystack.dataclasses import ChatMessage
 from core.registries.topic_registry import StandardTopicRegistry
 from core.registries.context_registry import ContextPromptRegistry
 from core.services.species_context_service import get_wrong_species
-from functionalities.extraction.utils.json_parser import parse_and_validate_extraction
-from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback
+from functionalities.extraction.utils.prompt_loader import load_prompt_with_fallback, format_synonym_note
 from functionalities.extraction.utils.paragraph_resolver import ParagraphResolver
-from functionalities.extraction.utils.tool_args import coerce_tool_args
+from functionalities.extraction.utils.tool_args import coerce_tool_args, text_tool_calls
 
 
 # Mapping from research topics to prompt filenames - loaded from centralized registry
@@ -164,7 +163,9 @@ class DataExtractionAgent:
         try:
             # Build paragraph index for this document (used by find_passage tool)
             resolver = ParagraphResolver(markdown_text, bm25_alpha=self._bm25_alpha)
-            find_passage_tool = resolver.make_haystack_tool()
+            # Paper summary fields need the model's own short value (#96).
+            is_context = ContextPromptRegistry.is_context_key(research_topic)
+            find_passage_tool = resolver.make_haystack_tool(require_value=is_context)
 
             # Build the extraction prompt
             prompt = self._build_prompt(
@@ -182,7 +183,8 @@ class DataExtractionAgent:
             result = self.generator.run(messages=messages, tools=[find_passage_tool])
             assistant_msg = result["replies"][0]
 
-            tool_calls = assistant_msg.tool_calls or []
+            # Calls written as reply text count too (#88): they used to be dropped.
+            tool_calls = assistant_msg.tool_calls or text_tool_calls(assistant_msg.text)
 
             if not tool_calls:
                 # LLM found nothing relevant in this document — valid empty result
@@ -211,7 +213,8 @@ class DataExtractionAgent:
                     messages=[ChatMessage.from_user(coverage_prompt)],
                     tools=[fresh_tool]
                 )
-                cov_calls = (cov_result["replies"][0].tool_calls or [])
+                cov_reply = cov_result["replies"][0]
+                cov_calls = cov_reply.tool_calls or text_tool_calls(cov_reply.text)
                 if cov_calls:
                     new_fields = self._collect_tool_calls(cov_calls, fresh_tool)
                     added = 0
@@ -260,8 +263,10 @@ class DataExtractionAgent:
             if args is None:
                 continue
             field_name = (args.get("field_name") or f"field_{len(extracted_data)}").strip()
-            reasoning = args.get("reasoning", "").strip()
-            llm_value = args.get("value", "").strip()
+            # The model can send null (or a number) for these; one such tool call
+            # must not fail the whole topic for this source (#37).
+            reasoning = str(args.get("reasoning") or "").strip()
+            llm_value = str(args.get("value") or "").strip()
 
             raw = find_passage_tool.invoke(**args)
             passage = json.loads(raw)
@@ -335,31 +340,39 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
         Returns:
             Complete prompt string
         """
-        # Load topic-specific prompt
+        # Load topic-specific prompt. Standard topic prompts mark where the rules
+        # shared by all topics go (one file instead of 8 copies, #88 P7); custom
+        # and context prompts have no marker and are unchanged.
         prompt_template = self._load_prompt_for_topic(research_topic)
+        if "[SHARED_RULES]" in prompt_template:
+            prompt_template = prompt_template.replace("[SHARED_RULES]", self._shared_rules())
 
-        # Build synonym string — italicised list for prompt readability
-        if synonym_list and len(synonym_list) > 1:
-            synonym_str = ", ".join(f"*{s}*" for s in synonym_list)
-        else:
-            synonym_str = f"*{species_name}*"
-
-        # Inject species name, synonyms, and wrong-species examples into the template
+        # Inject species name and wrong-species examples into the template
         wrong_species = get_wrong_species(species_name, universal_id, session_id=session_id) if universal_id else {}
         prompt_template = prompt_template.replace("[SPECIES_NAME]", species_name)
-        prompt_template = prompt_template.replace("[SYNONYM_LIST]", synonym_str)
         prompt_template = prompt_template.replace("[OTHER_SPECIES_1]", wrong_species.get("other_species_1", "[OTHER_SPECIES_1]"))
         prompt_template = prompt_template.replace("[OTHER_SPECIES_2]", wrong_species.get("other_species_2", "[OTHER_SPECIES_2]"))
 
         # Format search terms
         search_terms_str = ", ".join(f'"{term}"' for term in search_terms)
 
+        # In the shared header (not per-topic prompt files) so every standard and
+        # custom topic sees the synonyms.
+        synonym_note = format_synonym_note(species_name, synonym_list)
+        synonym_block = f"\n{synonym_note}\n" if synonym_note else ""
+
         # Build complete prompt — no JSON response block needed; the LLM responds
         # via find_passage tool calls rather than a freeform JSON reply.
+        # Topic prompts: tool calls only (#88). Context prompts ask for a written
+        # `value` per field; this line made the model drop it (#96).
+        reply_rule = "" if ContextPromptRegistry.is_context_key(research_topic) else (
+            "Reply only with find_passage tool calls, one per fact. "
+            "Do not write the calls, JSON or passage text in your reply.\n")
         prompt = f"""You are extracting information about **{species_name}** for the research topic: **{research_topic}**.
-
+{synonym_block}
 **Search Terms Used to Find This Source:** {search_terms_str}
 
+{reply_rule}
 ---
 
 {prompt_template}
@@ -371,6 +384,13 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
 {markdown_text}"""
 
         return prompt
+
+    def _shared_rules(self) -> str:
+        """Rules every standard topic prompt includes (prompts/topics/shared_rules.md)."""
+        if "_shared_rules" not in self._prompt_cache:
+            path = Path(self.prompts_directory) / "shared_rules.md"
+            self._prompt_cache["_shared_rules"] = path.read_text(encoding="utf-8").strip()
+        return self._prompt_cache["_shared_rules"]
 
     def _load_prompt_for_topic(self, research_topic: str) -> str:
         """
@@ -399,22 +419,3 @@ Call find_passage ONLY for genuinely new, distinct facts that were missed. If al
         )
 
         return prompt_content
-
-
-    def _parse_response(self, response_text: str) -> Dict[str, Any]:
-        """
-        Parse the AI response into structured data with robust error recovery.
-
-        Uses the consolidated json_parser utility for parsing and validation.
-
-        Args:
-            response_text: Raw text response from AI
-
-        Returns:
-            Parsed dictionary with extracted data
-
-        Raises:
-            json.JSONDecodeError: If response is not valid JSON after all recovery attempts
-        """
-        # Use consolidated utility function
-        return parse_and_validate_extraction(response_text, strict=True)

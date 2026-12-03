@@ -6,6 +6,8 @@ WRiMS API Module
 Interface for retrieving marine species introduction data from the World Register of Introduced Marine Species (WRiMS)
 """
 
+from core.utils.config_loader import get_contact_email
+from core.utils.http_client import http_get
 import requests
 import json
 import time
@@ -34,7 +36,7 @@ WRIMS_BASE = "https://www.marinespecies.org/introduced"
 
 # Request headers
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+    'User-Agent': f'GuardIAS/1.0 (contact: {get_contact_email()})',
     'Accept': 'application/json',
     'Accept-Language': 'en-US,en;q=0.9',
 }
@@ -146,7 +148,7 @@ def _worms_request(endpoint_type: str, identifier: str, marine_only: Optional[bo
         return {"status": "error", "message": f"Invalid endpoint type: {endpoint_type}"}
 
     try:
-        response = requests.get(url, headers=HEADERS, timeout=30)
+        response = http_get(url, headers=HEADERS, timeout=30)
 
         if response.status_code == 200:
             # Special handling for AphiaID endpoint
@@ -270,7 +272,7 @@ def get_external_ids(aphia_id: int, id_types: Optional[List[str]] = None) -> Dic
     for id_type in id_types:
         url = f"{WORMS_REST_BASE}/AphiaExternalIDByAphiaID/{aphia_id}?type={id_type}"
         try:
-            response = requests.get(url, headers=HEADERS, timeout=30)
+            response = http_get(url, headers=HEADERS, timeout=30)
             if response.status_code == 200:
                 data = response.json()
                 result[id_type] = data if isinstance(data, list) else [data]

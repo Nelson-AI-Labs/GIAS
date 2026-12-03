@@ -12,11 +12,6 @@
       "temperature": 0.1,
       "description": "Verifies extracted facts against source text"
     },
-    "document_topic_analyzer": {
-      "model": "mistral-medium-latest",
-      "temperature": 0.1,
-      "description": "Classifies which research topics a document covers"
-    },
     "custom_prompt_generator": {
       "model": "mistral-medium-latest",
       "temperature": 0.3,

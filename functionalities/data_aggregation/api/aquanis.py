@@ -21,13 +21,13 @@ NEW DATA FIELDS (API v2):
   * Multiple source regions can be associated with a single introduction record
 """
 
+from core.utils.http_client import http_get
 import requests
 import json
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Any, Optional
 from haystack.tools import Tool
 
-from functionalities.data_aggregation.api.api_data_utils import flatten_nested_fields
 from core.utils.config_loader import get_secret, get_contact_email
 
 # ============================================================================
@@ -77,7 +77,7 @@ def _make_aquanis_request(endpoint: str, params: Optional[Dict[str, Any]] = None
 
     try:
         url = f"{AQUANIS_API_BASE}/{endpoint}"
-        response = requests.get(url, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
+        response = http_get(url, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
         response.raise_for_status()
         return response.json()
     except requests.exceptions.RequestException as e:
@@ -356,8 +356,8 @@ def get_comprehensive_aquanis_data(species_name: str) -> Dict[str, Any]:
         species_data   = species_future.result()
         introductions  = intros_future.result()
 
-    if not species_data:
-        return {}
+    if not isinstance(species_data, dict):
+        return {}  # no data, or an unexpected top-level array
 
     # Unwrap {"data": [{...}]} envelope — API wraps all responses in a data array
     species_record = species_data
@@ -423,41 +423,6 @@ def get_comprehensive_aquanis_data(species_name: str) -> Dict[str, Any]:
     }
 
     return result
-
-
-# ============================================================================
-# DATA FLATTENING FUNCTION
-# ============================================================================
-
-# AquaNIS-specific configuration for flattening
-_AQUANIS_DIRECT_FIELDS = [
-    'species_name', 'authority', 'native_range', 'introduction_records',
-    'invasion_status', 'risk_level', 'is_established'
-]
-
-
-def flatten_aquanis_data(aquanis_data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Flatten the AquaNIS data structure for better schema matching.
-
-    Uses the shared flatten_nested_fields utility with AquaNIS-specific configuration.
-
-    NOTE: Taxonomy data is intentionally excluded from AquaNIS extraction and flattening.
-    Introduction records containing PathwaysVectorsAquaNIS, PathwaysVectorsEASIN, and
-    SourceRegion arrays are preserved in their nested structure within 'introduction_records'.
-
-    Args:
-        aquanis_data: Raw AquaNIS data from get_comprehensive_aquanis_data()
-
-    Returns:
-        Flattened dictionary with metadata fields promoted to top level.
-        Introduction records remain nested to preserve hierarchical pathway/source data.
-    """
-    return flatten_nested_fields(
-        data=aquanis_data,
-        direct_fields=_AQUANIS_DIRECT_FIELDS,
-        nested_keys=['metadata']  # Removed 'taxonomy' from nested_keys
-    )
 
 
 # ============================================================================

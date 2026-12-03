@@ -13,21 +13,25 @@ paragraph and returns the verbatim text + code-derived PDF page number.
 All source quotes and page numbers are therefore entirely code-derived.
 """
 
+import hashlib
 import json
 import math
 import re
 from dataclasses import dataclass
 from typing import Optional
 
+from core.utils.bounded_cache import BoundedCache
+
 # ---------------------------------------------------------------------------
 # Mistral embed API — paragraph-level semantic embeddings
 # ---------------------------------------------------------------------------
 
 # Cache paragraph embeddings across ParagraphResolver instances.
-# Key: tuple of paragraph texts (immutable). Value: numpy float32 array.
+# Key: sha256 of the paragraph texts. Value: numpy float32 array (N, 1024).
 # Prevents re-embedding the same document when a second resolver is created
 # from the same markdown (e.g., extraction resolver + verification resolver).
-_PARAGRAPH_EMBED_CACHE: dict = {}
+# Bounded so a long-lived process doesn't keep every paper's embeddings (#42).
+_PARAGRAPH_EMBED_CACHE = BoundedCache(max_items=32)
 
 _MISTRAL_EMBED_MODEL = "mistral-embed"
 
@@ -113,7 +117,7 @@ def _embed_texts(texts: list) -> "Optional[object]":
 # ---------------------------------------------------------------------------
 
 # Boilerplate back-section headers to strip before extraction.
-# Covers 7 section families, case-insensitive, optional #/## prefix, optional
+# Covers 8 section families, case-insensitive, optional #/## prefix, optional
 # trailing colon.  The bare `contributions?` arm is intentionally absent —
 # "Contribution:" / "## Contribution" is a legitimate CS/ML content heading;
 # `author\s+contributions?` already covers the boilerplate form.
@@ -121,7 +125,8 @@ _RE_NOISE_HEADER = re.compile(
     r'^#{0,4}\s*(?:'
     r'references?|bibliography|works\s+cited|literature\s+cited'
     r'|acknowledgements?|acknowledgments?'
-    r'|funding(?:\s+(?:statement|information))?|financial\s+support'
+    r'|funding(?:\s+(?:statement|information|declaration))?|financial\s+support'
+    r'|web\s*sites?\s+and\s+online\s+databases'  # BioInvasions Records: web references after References
     r'|author\s+contributions?|authorship'
     r'|competing\s+interests?|conflicts?\s+of\s+interest|declarations?\s+of\s+interest|disclosure'
     r'|ethics\s+(?:statement|approval)|ethical\s+approval'
@@ -178,9 +183,9 @@ def strip_noise_sections(markdown_text: str) -> str:
 
     Two-pass approach:
     1. Split on double newlines — detect noise headers that are standalone
-       segments (the common case when _clean_text promoted them to ### headers).
+       segments (the common case: OCR marks them as markdown headers).
     2. Within each kept segment, scan for inline noise headers that only have
-       single-newline separators (common with pymupdf/pypdf page-level blocks).
+       single-newline separators (e.g. an unheaded "Acknowledgements" line in OCR text).
        Truncate the segment at the first such header.
 
     This is a deterministic pre-processing step — no LLM calls.  Both the LLM
@@ -435,12 +440,12 @@ class ParagraphResolver:
         if not self._paragraphs:
             return None
         texts = [p.text for p in self._paragraphs]
-        cache_key = tuple(texts)
-        if cache_key in _PARAGRAPH_EMBED_CACHE:
-            return _PARAGRAPH_EMBED_CACHE[cache_key]
-        embeddings = _embed_texts(texts)
-        if embeddings is not None:
-            _PARAGRAPH_EMBED_CACHE[cache_key] = embeddings
+        cache_key = hashlib.sha256("\x00".join(texts).encode("utf-8")).hexdigest()
+        embeddings = _PARAGRAPH_EMBED_CACHE.get(cache_key)
+        if embeddings is None:
+            embeddings = _embed_texts(texts)
+            if embeddings is not None:
+                _PARAGRAPH_EMBED_CACHE.put(cache_key, embeddings)
         return embeddings
 
     # ------------------------------------------------------------------ #
@@ -645,8 +650,12 @@ class ParagraphResolver:
     # Haystack Tool factory                                                #
     # ------------------------------------------------------------------ #
 
-    def make_haystack_tool(self):
-        """Return a Haystack Tool wrapping find_passage, bound to this resolver."""
+    def make_haystack_tool(self, require_value: bool = False):
+        """Return a Haystack Tool wrapping find_passage, bound to this resolver.
+
+        require_value: context extraction (paper summary) needs the model's short
+        answer in `value`; topic extraction leaves it out and uses the passage (#96).
+        """
         from haystack.tools import Tool
 
         return Tool(
@@ -663,10 +672,11 @@ class ParagraphResolver:
                     "query": {
                         "type": "string",
                         "description": (
-                            "Natural-language description of the fact — e.g. "
-                            "'adult carapace length measurement in millimetres' or "
-                            "'sex determination XY chromosome system'. "
-                            "Do NOT paste verbatim text as the query."
+                            "The distinctive words of the sentence that states the fact: "
+                            "numbers, units, dates, place names, technical terms — e.g. "
+                            "'carapace length 45 mm adults' or 'first record Lake Trasimeno 2005'. "
+                            "Copying 4-10 exact words from that sentence is good. Do NOT put "
+                            "the species name or generic words (species, invasive, study) in it."
                         ),
                     },
                     "field_name": {
@@ -692,7 +702,7 @@ class ParagraphResolver:
                         ),
                     },
                 },
-                "required": ["query", "field_name", "reasoning"],
+                "required": ["query", "field_name", "reasoning"] + (["value"] if require_value else []),
             },
             function=self.find_passage,
         )

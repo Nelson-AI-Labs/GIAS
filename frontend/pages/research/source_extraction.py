@@ -21,11 +21,12 @@ from frontend.pages.research.extraction_process import (
     extract_single_topic,
 )
 from frontend.pages.research.topic_suggestion import analyze_single_source
-from functionalities.extraction.pipelines.standard_pipeline import run_context_extraction_for_source
+from functionalities.extraction.pipelines.standard_pipeline import prepare_document, run_context_extraction_for_source
 from core.utils.session_context import get_session_id
 from functionalities.extraction.merge_engine import merge_extracted_data_dict
 from core.cache_layer.categorized_data_helpers import load_categorized_data_by_id, save_categorized_data_by_id
 from core.cache_layer.cache_cleanup import delete_source_cache
+from core.services.geo_normalizer import GeoNormalizationService
 
 # Executor for PDF fetch, analysis, and extraction workers.
 _EXECUTOR = ThreadPoolExecutor(max_workers=4)
@@ -396,6 +397,7 @@ def _render_pdf_upload_section(source: dict):
             source['pdf_filename'] = None
             source.pop('_pdf_fetch_status', None)
             source.pop('_pdf_fetch_error', None)
+            source.pop('document', None)
             source.pop('context_results', None)
             source.pop('suggested_topics_analysis', None)
             source.pop('pre_analysis_topics', None)
@@ -683,14 +685,28 @@ def _submit_study_analysis(source: dict, source_key: str, research_state: dict):
     )
 
 
+def _prepared_document(source, source_metadata, progress_callback=None):
+    """The source's PDF converted and preprocessed once, reused by every pipeline (#90).
+
+    Stored on the source (and with it in the workspace snapshot), so later topic
+    extractions do not send the paper to OCR or translation again. A failed
+    preparation is retried on the next call.
+    """
+    document = source.get('document')
+    if not document or document['status'] != 'success':
+        document = prepare_document(source['uploaded_pdf'], source_metadata, progress_callback)
+        source['document'] = document
+    return document
+
+
 def _bg_analysis_worker(source, source_metadata, species_name, universal_id,
                         extracted_data_dir, research_state, session_id):
     try:
+        document = _prepared_document(source, source_metadata)
         with ThreadPoolExecutor(max_workers=2) as inner:
             context_future = inner.submit(
                 run_context_extraction_for_source,
-                pdf_bytes=source['uploaded_pdf'],
-                source_metadata=source_metadata,
+                document=document,
                 species_name=species_name,
                 universal_id=universal_id,
                 save_output=True,
@@ -698,7 +714,7 @@ def _bg_analysis_worker(source, source_metadata, species_name, universal_id,
                 session_id=session_id
             )
             suggestion_future = inner.submit(
-                analyze_single_source, source, research_state)
+                analyze_single_source, document, research_state)
 
             try:
                 context_result = context_future.result()
@@ -785,8 +801,7 @@ def _render_topic_extraction_button(source: dict, source_key: str):
 def _run_context_inline(source, source_metadata, species_name, universal_id, extracted_data_dir, session_id):
     try:
         context_result = run_context_extraction_for_source(
-            pdf_bytes=source['uploaded_pdf'],
-            source_metadata=source_metadata,
+            document=_prepared_document(source, source_metadata),
             species_name=species_name,
             universal_id=universal_id,
             save_output=True,
@@ -846,6 +861,8 @@ def _submit_topic_extraction(source: dict, source_key: str, topics: list):
 
     universal_id = st.session_state.get('universal_id', 'unknown_id')
     session_id = get_session_id()
+    # Read on the main thread: the background worker has no session_state access.
+    synonym_list = st.session_state.get('synonyms_searched', [])
     research_state = st.session_state.research_state
     custom_topics = research_state.get('custom_topics', [])
 
@@ -861,17 +878,20 @@ def _submit_topic_extraction(source: dict, source_key: str, topics: list):
     source['_extraction_status'] = 'running'
     source['_extraction_total'] = len(ready_topics)
     source['_progress_steps'] = []
-    source['_progress_total'] = 2 + 2 * len(ready_topics)
+    # 2 steps per topic (extract, verify) + 2 for preparing the PDF, unless the
+    # study analysis already prepared it.
+    document_ready = (source.get('document') or {}).get('status') == 'success'
+    source['_progress_total'] = (0 if document_ready else 2) + 2 * len(ready_topics)
 
     _EXECUTOR.submit(
         _bg_extraction_worker,
         source, ready_topics, species_name, universal_id,
-        custom_topics, extracted_data_dir, session_id
+        custom_topics, extracted_data_dir, session_id, synonym_list
     )
 
 
 def _bg_extraction_worker(source, topics, species_name, universal_id,
-                          custom_topics, extracted_data_dir, session_id):
+                          custom_topics, extracted_data_dir, session_id, synonym_list):
     try:
         source_metadata = {
             'id': source.get('id', 'unknown'),
@@ -887,6 +907,7 @@ def _bg_extraction_worker(source, topics, species_name, universal_id,
         def _step(label):
             source['_progress_steps'].append(label)
 
+        document = _prepared_document(source, source_metadata, progress_callback=_step)
         if 'context_results' not in source:
             _run_context_inline(source, source_metadata, species_name,
                                 universal_id, extracted_data_dir, session_id)
@@ -896,14 +917,14 @@ def _bg_extraction_worker(source, topics, species_name, universal_id,
                 inner.submit(
                     extract_single_topic,
                     topic=topic,
-                    pdf_bytes=source['uploaded_pdf'],
-                    source_metadata=source_metadata,
+                    document=document,
                     species_name=species_name,
                     search_terms=source.get('search_terms_used', []),
                     universal_id=universal_id,
                     custom_topics=custom_topics,
                     extracted_data_dir=extracted_data_dir,
                     session_id=session_id,
+                    synonym_list=synonym_list,
                     progress_callback=_step
                 ): topic
                 for topic in topics
@@ -1094,7 +1115,14 @@ def _render_source_merge_button(source: dict, source_key: str):
         st.caption(":material/check_circle: Facts merged into dashboard")
         return
 
+    # Results arrive per topic while the worker is still running. Merging then would
+    # mark the source merged and silently drop the topics that finish later (#86).
+    still_extracting = source.get('_extraction_status') == 'running'
+    if still_extracting:
+        st.caption(":material/hourglass_top: Merge becomes available once all topics are extracted.")
+
     if st.button("Merge into dashboard", key=f"merge_source_{source_id}", type="primary", icon=":material/check:",
+                 disabled=still_extracting,
                  help="Add approved facts from this source to the species dashboard"):
         with st.spinner("Merging..."):
             _run_source_merge(source, universal_id)
@@ -1153,6 +1181,10 @@ def _run_source_merge(source: dict, universal_id: str):
         return
 
     save_categorized_data_by_id(universal_id, categorized_data)
+
+    # Merged paper facts may name countries; rebuild the literature layer of the
+    # distribution map. No-op (no LLM call) when the research-entry count is unchanged.
+    GeoNormalizationService().normalize_distribution(universal_id)
 
     # Accumulate per-topic deltas so the Report page can show ▴ +N badges
     # and the KB-updated banner.
@@ -1232,6 +1264,9 @@ def _render_suggested_topics_section(source: dict, source_key: str, research_sta
 
     source_id = source.get('id')
     analysis_results = source.get('suggested_topics_analysis')
+    # The running extraction already has its topic list; changing topics or
+    # re-analyzing mid-run would show topics that are not being extracted (#102).
+    extracting = source.get('_extraction_status') == 'running'
 
     if analysis_results is None:
         return
@@ -1240,7 +1275,7 @@ def _render_suggested_topics_section(source: dict, source_key: str, research_sta
     if status == 'failed' or not analysis_results.get('has_structure', False):
         error_msg = analysis_results.get('error_message', 'Analysis failed')
         st.caption(f"Analysis: {error_msg}")
-        if st.button("Re-analyze", key=f"reanalyze_{source_id}"):
+        if st.button("Re-analyze", key=f"reanalyze_{source_id}", disabled=extracting):
             source['suggested_topics_analysis'] = None
             source.pop('pre_analysis_topics', None)
             source.pop('context_results', None)
@@ -1317,7 +1352,8 @@ def _render_suggested_topics_section(source: dict, source_key: str, research_sta
             f"{display_name} — *{confidence}*",
             key=checkbox_key,
             help=tooltip,
-            on_change=_make_callback(topic_key, source_key, checkbox_key)
+            on_change=_make_callback(topic_key, source_key, checkbox_key),
+            disabled=extracting,
         )
 
     # Locked base topics first, then AI suggestions — one unified 2-col grid.

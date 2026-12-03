@@ -48,6 +48,9 @@ def fetch_pdf_from_url(
             raise_on_failure=False,
             timeout=timeout,
         )
+        # S3 (e.g. the PMC open-data bucket, #81) serves PDFs as binary/octet-stream.
+        # Haystack decodes unknown content types as text, which corrupts the PDF.
+        fetcher.handlers["binary/*"] = fetcher.handlers["application/*"]
         result = fetcher.run(urls=[url])
         streams = result.get("streams", [])
     except Exception as e:

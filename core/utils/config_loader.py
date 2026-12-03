@@ -4,7 +4,7 @@
 """
 Centralized configuration loader for GIAS project.
 
-Resolves secrets.toml from the PROJECT ROOT, not from __file__.
+Resolves secrets.toml from the project root, found by walking up from this file.
 This makes all modules resilient to directory moves and refactoring.
 
 Usage:
@@ -22,10 +22,11 @@ from functools import lru_cache
 @lru_cache(maxsize=1)
 def get_project_root() -> Path:
     """
-    Find the GIAS project root directory.
+    Find the GIAS project root directory by walking up from this file.
 
-    Strategy 1: Walk up from CWD (works when running via `streamlit run app.py`)
-    Strategy 2: Walk up from this file's location (works for direct imports)
+    Anchored on __file__, not the working directory: the result is cached for the
+    process, so a CWD-based answer would freeze whatever directory the first caller
+    happened to run from (e.g. a Shiny app started elsewhere).
 
     Returns:
         Path to the project root directory
@@ -33,16 +34,6 @@ def get_project_root() -> Path:
     Raises:
         FileNotFoundError: If project root cannot be determined
     """
-    # Strategy 1: Walk up from CWD
-    current = Path.cwd()
-    for _ in range(10):
-        if (current / '.streamlit' / 'secrets.toml').exists():
-            return current
-        if (current / 'app.py').exists() and (current / 'core').is_dir():
-            return current
-        current = current.parent
-
-    # Strategy 2: Walk up from this file's location
     current = Path(__file__).resolve().parent
     for _ in range(10):
         if (current / '.streamlit' / 'secrets.toml').exists():
@@ -65,7 +56,9 @@ def _load_secrets() -> dict:
         import streamlit as st
         if hasattr(st, 'secrets') and len(st.secrets) > 0:
             return dict(st.secrets)
-    except (ImportError, Exception):
+    except (ImportError, FileNotFoundError):
+        # No Streamlit, or no secrets file (Streamlit raises StreamlitSecretNotFoundError,
+        # a FileNotFoundError subclass). Anything else is a real misconfiguration: let it raise.
         pass
 
     # Tier 2: Load from file (development / CLI / testing)

@@ -51,6 +51,7 @@ import json
 import os
 from pathlib import Path
 from typing import Dict, List, Any, Optional, Union
+from core.utils.json_io import write_json_atomic
 
 # ============================================================================
 # CONSTANTS
@@ -456,75 +457,6 @@ def get_all_values_with_sources(field_data: List[Dict[str, Any]]) -> List[Dict[s
 
 
 # ============================================================================
-# PATTERN DETECTION
-# ============================================================================
-
-def detect_value_pattern(field_entry: Dict[str, Any]) -> str:
-    """
-    Detect the pattern type of the value inside a field entry.
-
-    Args:
-        field_entry: Single entry from unwrapped array
-                    (must have 'value' and 'data_type' keys)
-
-    Returns:
-        Pattern type string:
-            - "simple_string"
-            - "simple_number"
-            - "simple_boolean"
-            - "simple_null"
-            - "list_flat" (list of primitives)
-            - "list_objects" (list of dicts)
-            - "dict_flat" (simple dict)
-            - "dict_nested" (dict with nested objects)
-            - "unknown"
-
-    Example:
-        >>> entry = {'value': '(Girard, 1852)', 'data_type': 'string', 'source': 'WRiMS'}
-        >>> detect_value_pattern(entry)
-        'simple_string'
-    """
-    if not isinstance(field_entry, dict) or 'value' not in field_entry:
-        return "unknown"
-
-    value = field_entry['value']
-    data_type = field_entry.get('data_type', '')
-
-    # Handle null
-    if value is None:
-        return "simple_null"
-
-    # Handle simple types
-    if isinstance(value, str):
-        return "simple_string"
-    if isinstance(value, (int, float)):
-        return "simple_number"
-    if isinstance(value, bool):
-        return "simple_boolean"
-
-    # Handle lists
-    if isinstance(value, list):
-        if len(value) == 0:
-            return "list_flat"
-        # Check first element
-        if isinstance(value[0], dict):
-            return "list_objects"
-        else:
-            return "list_flat"
-
-    # Handle dicts
-    if isinstance(value, dict):
-        # Check if any value is a dict or list (nested)
-        has_nested = any(isinstance(v, (dict, list)) for v in value.values())
-        if has_nested:
-            return "dict_nested"
-        else:
-            return "dict_flat"
-
-    return "unknown"
-
-
-# ============================================================================
 # GENERIC EXTRACTION FUNCTIONS
 # ============================================================================
 
@@ -886,6 +818,12 @@ def get_source_database_url(metadata_category: Dict[str, Any], source_name: str)
 # CONVENIENCE WRAPPERS - Common use cases
 # ============================================================================
 
+# Country lists the geo normalizer derives from free text for the distribution
+# map (source label "AI-normalization"). Map inputs, not facts: not counted or
+# listed as data in the knowledge base (#99).
+MAP_HELPER_FIELDS = frozenset({"normalized_countries", "extracted_distribution"})
+
+
 def count_topic_stats(cat_data: dict) -> tuple:
     """
     Count data points and unique sources for one topic's field map.
@@ -902,10 +840,11 @@ def count_topic_stats(cat_data: dict) -> tuple:
         >>> pts, srcs = count_topic_stats(cat_data)
         >>> # Same numbers the KB dashboard shows for that topic card
     """
-    pts = sum(len(v) for v in cat_data.values() if v)
+    shown = {k: v for k, v in cat_data.items() if k not in MAP_HELPER_FIELDS}
+    pts = sum(len(v) for v in shown.values() if v)
     n_srcs = len({
         e.get("source", "")
-        for vals in cat_data.values()
+        for vals in shown.values()
         for e in (vals if isinstance(vals, list) else [])
         if e and e.get("source")
     })
@@ -956,8 +895,6 @@ __all__ = [
     # Array wrapper handlers
     'unwrap_field',
     'get_all_values_with_sources',
-    # Pattern detection
-    'detect_value_pattern',
     # Generic extractors
     'extract_simple_values',
     'extract_list_values',
@@ -971,161 +908,15 @@ __all__ = [
     # Convenience wrappers
     'get_field_values',
     'count_topic_stats',
-    # Manual classification helpers
-    'get_unknown_fields',
-    'count_unknown_fields',
-    'move_field_to_category',
+    'MAP_HELPER_FIELDS',
+    # Persistence
     'save_categorized_data_by_id',
 ]
 
 
 # =============================================================================
-# MANUAL CLASSIFICATION HELPERS
+# PERSISTENCE
 # =============================================================================
-
-def get_unknown_fields(categorized_data: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """
-    Extract all fields from the 'unknown' category for manual classification.
-
-    Args:
-        categorized_data: Full categorized JSON structure
-
-    Returns:
-        List of unknown fields with metadata:
-        [
-            {
-                "field_name": str,
-                "field_data": List[Dict],  # Original field array with value/source/etc
-                "preview": str,  # Truncated preview of value for display
-                "sources": List[str],  # List of sources (GBIF, WRiMS, IUCN)
-                "data_type": str  # Type of first value
-            },
-            ...
-        ]
-
-    Example:
-        >>> data = load_categorized_data("Procambarus clarkii")
-        >>> unknown = get_unknown_fields(data)
-        >>> len(unknown)
-        5
-        >>> unknown[0]['field_name']
-        'authority'
-    """
-    if categorized_data is None:
-        return []
-
-    unknown_category = get_category(categorized_data, 'unknown')
-    if not unknown_category:
-        return []
-
-    unknown_fields = []
-
-    for field_name, field_data in unknown_category.items():
-        if not isinstance(field_data, list) or not field_data:
-            continue
-
-        # Get first value for preview and type
-        first_entry = field_data[0]
-        value = first_entry.get('value', '')
-        data_type = first_entry.get('data_type', 'unknown')
-
-        # Create preview (truncate if needed)
-        if value is None:
-            preview = "null"
-        elif isinstance(value, (list, dict)):
-            preview_str = json.dumps(value)
-            preview = preview_str[:100] + "..." if len(preview_str) > 100 else preview_str
-        else:
-            value_str = str(value)
-            preview = value_str[:100] + "..." if len(value_str) > 100 else value_str
-
-        # Collect all sources
-        sources = [entry.get('source', 'Unknown') for entry in field_data if 'source' in entry]
-
-        unknown_fields.append({
-            "field_name": field_name,
-            "field_data": field_data,
-            "preview": preview,
-            "sources": sources,
-            "data_type": data_type
-        })
-
-    return unknown_fields
-
-
-def count_unknown_fields(categorized_data: Optional[Dict[str, Any]]) -> int:
-    """
-    Count the number of fields in the 'unknown' category.
-
-    Args:
-        categorized_data: Full categorized JSON structure
-
-    Returns:
-        Number of uncategorized fields
-
-    Example:
-        >>> data = load_categorized_data("Procambarus clarkii")
-        >>> count_unknown_fields(data)
-        5
-    """
-    unknown_category = get_category(categorized_data, 'unknown')
-    if not unknown_category:
-        return 0
-    return len([k for k, v in unknown_category.items() if isinstance(v, list) and v])
-
-
-def move_field_to_category(
-    categorized_data: Dict[str, Any],
-    field_name: str,
-    target_category: str
-) -> Dict[str, Any]:
-    """
-    Move a field from 'unknown' category to a specific target category.
-    Preserves source attribution and all metadata.
-
-    Args:
-        categorized_data: Full categorized JSON structure
-        field_name: Name of field in unknown category to move
-        target_category: Target category name (e.g., 'morphological_traits')
-
-    Returns:
-        Updated categorized_data structure
-
-    Raises:
-        ValueError: If field doesn't exist in unknown or target category is invalid
-
-    Example:
-        >>> data = load_categorized_data("Procambarus clarkii")
-        >>> data = move_field_to_category(data, 'authority', 'taxonomic_identity')
-        >>> 'authority' in get_category(data, 'unknown')
-        False
-        >>> 'authority' in get_category(data, 'taxonomic_identity')
-        True
-    """
-    # Validate target category exists
-    categorized_fields = categorized_data.get('categorized_fields', {})
-    if target_category not in categorized_fields:
-        raise ValueError(f"Invalid target category: {target_category}")
-
-    # Get unknown category
-    unknown_category = categorized_fields.get('unknown', {})
-    if field_name not in unknown_category:
-        raise ValueError(f"Field '{field_name}' not found in unknown category")
-
-    # Get the field data
-    field_data = unknown_category[field_name]
-
-    # Move to target category
-    if target_category not in categorized_fields:
-        categorized_fields[target_category] = {}
-
-    categorized_fields[target_category][field_name] = field_data
-
-    # Remove from unknown
-    del unknown_category[field_name]
-
-    return categorized_data
-
 
 def save_categorized_data_by_id(
     universal_id: str,
@@ -1148,7 +939,6 @@ def save_categorized_data_by_id(
 
     Example:
         >>> data = load_categorized_data_by_id("2227300_procambarus_clarkii")
-        >>> data = move_field_to_category(data, 'authority', 'taxonomic_identity')
         >>> save_categorized_data_by_id("2227300_procambarus_clarkii", data)
         True
     """
@@ -1193,11 +983,11 @@ def save_categorized_data_by_id(
         }
 
         manifest_path = species_folder / MANIFEST_FILENAME
-        with open(manifest_path, 'w', encoding='utf-8') as f:
-            json.dump(manifest, f, indent=2, ensure_ascii=False)
+        write_json_atomic(manifest_path, manifest)
 
         # Save each category to its own file (only non-empty ones)
         # Supports custom topics via fallback filename derivation
+        written = {MANIFEST_FILENAME}
         for category_name in available_categories:
             category_file = CATEGORY_FILENAMES.get(category_name, f"{category_name}.json")
             category_path = species_folder / category_file
@@ -1205,8 +995,16 @@ def save_categorized_data_by_id(
                 'category_name': category_name,
                 'fields': categorized_fields[category_name]
             }
-            with open(category_path, 'w', encoding='utf-8') as f:
-                json.dump(category_content, f, indent=2, ensure_ascii=False)
+            write_json_atomic(category_path, category_content)
+            written.add(category_file)
+
+        # Delete category files left by an earlier save whose category is now empty:
+        # load_category_file and the manifest fallback scan read files directly,
+        # so a stale file would resurface old data. The folder holds only the
+        # manifest and category files (atomic-write temps end in .tmp, not .json).
+        for stale in species_folder.glob("*.json"):
+            if stale.name not in written:
+                stale.unlink()
 
         return True
 

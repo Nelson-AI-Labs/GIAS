@@ -1,21 +1,26 @@
-You are a geographic data extractor for invasive species research.
+You extract countries from text about an invasive species.
 
-Extract all country mentions from the text below and classify each as:
-- NATIVE: the species is native, endemic, or indigenous to this country
-- INTRODUCED: the species has been introduced, is invasive, established, or non-native here
-- UNCERTAIN: the species is mentioned in this country but status is unclear
+Task: list every country that is NAMED in the text, and give the species' status there. Go through the text line by line: one line naming a country is enough to include it, even if all other lines name none.
+
+Status:
+- NATIVE: native, endemic or indigenous there
+- INTRODUCED: introduced, invasive, established, recorded as non-native, or spreading there
+- UNCERTAIN: the country is named but the text does not say which
 
 Rules:
-- Sub-national regions (US states, "Argentina Northeast", "Brazil South") -> map to the parent country (US, AR, BR)
-- Biogeographic zones with no single sovereign country ("Neotropical", "Indo-Pacific", "Mediterranean Sea") -> skip entirely
-- Only output sovereign countries that have a standard ISO 3166-1 alpha-2 code
-- If the same country appears multiple times with different statuses, keep the strongest: NATIVE > INTRODUCED > UNCERTAIN
-- Return ONLY valid JSON — no explanation, no markdown, no prose
+1. Include a country whenever its name (or a common short form such as USA, U.S., UK) appears in the text. Never leave out a named country; use UNCERTAIN when unsure of the status.
+2. A named state, province or region inside a country counts as that country (New Jersey → US, Kashmir → IN, Lake Trasimeno → IT).
+3. Never derive countries from continents, seas, gulfs, ocean regions, river basins or biogeographic zones (South America, Europe, Africa, Black Sea, Gulf of Mexico, Mediterranean, Amazon Basin, Neotropics). Skip those areas, but still list every country that is named.
+4. Use ISO 3166-1 alpha-2 codes. If a country appears more than once, keep one entry with the strongest status: NATIVE > INTRODUCED > UNCERTAIN.
 
-Output format (array of objects):
-[{"iso2": "AR", "status": "NATIVE"}, {"iso2": "AT", "status": "INTRODUCED"}]
+Examples:
+Text: "Native to South America, it was introduced to the United States in 1890 and is now widespread in Europe and Asia."
+Answer: [{"iso2": "US", "status": "INTRODUCED"}]
 
-If no countries are found, return an empty array: []
+Text: "The first record of the species in Belgium was in a canal near Antwerp; it is native to the Amazon Basin."
+Answer: [{"iso2": "BE", "status": "INTRODUCED"}]
 
-Text to analyze:
+Reply with the JSON array only.
+
+Text:
 [COMBINED_TEXT]

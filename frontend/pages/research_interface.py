@@ -12,7 +12,6 @@ All implementations have been moved to frontend/pages/research/ for better organ
 - source_discovery.py: Static discovery list and find-more pagination
 - source_extraction.py: Per-study analyze/extract/merge machinery
 - extraction_process.py: Research execution and extraction
-- merge_results.py: Merge interface and results display
 """
 
 # Re-export main entry point for backward compatibility

@@ -30,9 +30,10 @@ platform recycles or sleeps the container (the disk is wiped with it). Durable
 cross-container recovery would require external storage (e.g. S3/GCS).
 """
 
+import base64
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from core.utils.session_context import get_session_cache_base
 
@@ -91,9 +92,36 @@ def serialize_research_state(research_state: Dict[str, Any], pdf_dir: Path) -> D
             clean["uploaded_pdf"] = None
             clean["_uploaded_pdf_file"] = fname
 
+        document = source.get("document")
+        if isinstance(document, dict) and document.get("figures"):
+            clean["document"] = {**document, "figures": _offload_figures(
+                document["figures"], pdf_dir / f"{source.get('id', source_key)}_figures")}
+
         sources_out[source_key] = clean
 
     out["all_sources"] = sources_out
+    return out
+
+
+def _offload_figures(figures: List[Dict[str, Any]], fig_dir: Path) -> List[Dict[str, Any]]:
+    """Write OCR figure images to fig_dir and return the figures with a `file`
+    name instead of `image_base64`, so the snapshot JSON stays small (#98).
+
+    Figures stay as files after a reload (not read back into memory): a viewer
+    reads `image_base64` when present, else fig_dir/`file`.
+    """
+    out = []
+    for fig in figures:
+        data_uri = fig.get("image_base64")
+        if not data_uri:
+            out.append(fig)
+            continue
+        fname = f"p{fig.get('page')}_{fig.get('id')}"
+        fig_path = fig_dir / fname
+        if not fig_path.exists():
+            fig_dir.mkdir(parents=True, exist_ok=True)
+            fig_path.write_bytes(base64.b64decode(data_uri.split(",", 1)[-1]))
+        out.append({k: v for k, v in fig.items() if k != "image_base64"} | {"file": fname})
     return out
 
 

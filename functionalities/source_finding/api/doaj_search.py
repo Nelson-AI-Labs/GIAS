@@ -11,11 +11,10 @@ Only called for management-core topics — no benefit for ecology-support topics
 since those journals don't publish that content.
 """
 
-import html
-import re
+from core.utils.http_client import http_get
+from functionalities.source_finding.api._common import clean_title, extract_domain
 import requests
 from typing import Dict, Any, Optional, List
-from urllib.parse import urlparse, urljoin
 
 # ============================================================================
 # API CONFIGURATION
@@ -88,7 +87,7 @@ def doaj_search_json(
     search_url = f"{_API_BASE}{_url_encode_query(full_query)}"
 
     try:
-        response = requests.get(search_url, params=params, timeout=15)
+        response = http_get(search_url, params=params, timeout=15)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.RequestException as e:
@@ -109,7 +108,7 @@ def doaj_search_json(
         bib = article.get("bibjson") or {}
 
         # -- Title --
-        title = _clean_title(bib.get("title") or "")
+        title = clean_title(bib.get("title") or "")
         if not title:
             continue
 
@@ -134,7 +133,7 @@ def doaj_search_json(
         if not url:
             continue  # no usable URL
 
-        domain = _extract_domain(url)
+        domain = extract_domain(url)
 
         # -- PDF --
         pdf_url: Optional[str] = None
@@ -239,19 +238,6 @@ def _url_encode_query(query: str) -> str:
     """URL-encode a query string for use in the DOAJ path-based API."""
     from urllib.parse import quote
     return quote(query, safe="")
-
-
-def _clean_title(raw: str) -> str:
-    """Strip HTML tags and decode entities from API-returned titles."""
-    return html.unescape(re.sub(r"<[^>]+>", "", raw or "")).strip()
-
-
-def _extract_domain(url: str) -> str:
-    try:
-        netloc = urlparse(url).netloc
-        return netloc.replace("www.", "") if netloc else ""
-    except Exception:
-        return ""
 
 
 if __name__ == "__main__":

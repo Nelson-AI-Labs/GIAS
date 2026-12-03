@@ -153,9 +153,8 @@ class JSONCategorizationService:
             }
             categorized_dir = self.cache_manager.categorized_data_dir()
             output_path = os.path.join(categorized_dir, f"{universal_id}_categorized.json")
-            with open(output_path, 'w', encoding='utf-8') as f:
-                json.dump(empty_output, f, indent=2, ensure_ascii=False)
-            return {"categorized_path": output_path, "categorization_status": "no_data"}
+            write_json_atomic(output_path, empty_output)
+            return output_path
 
         # Process each source
         for source in available_sources:
@@ -238,15 +237,6 @@ class JSONCategorizationService:
 
                     # Append this source's data
                     categorized_data["categorized_fields"][category][field_name].append(field_entry)
-
-                # Post-processing: Aggregate taxonomy fields
-                temp_categorized = {category: {} for category in categorized_data["categorized_fields"].keys()}
-                for category, fields in categorized_data["categorized_fields"].items():
-                    for field_name, field_list in fields.items():
-                        if field_list and field_list[-1]['source'] == source:
-                            temp_categorized[category][field_name] = field_list[-1]
-
-                self._aggregate_taxonomy_fields(temp_categorized, source)
 
                 categorized_data["sources"].append(source)
                 print("done")
@@ -422,8 +412,7 @@ class JSONCategorizationService:
         categorized_dir = self.cache_manager.categorized_data_dir()
         filepath = os.path.join(categorized_dir, filename)
 
-        with open(filepath, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        write_json_atomic(filepath, data)
 
         return filepath
 
@@ -433,6 +422,7 @@ class JSONCategorizationService:
 # ============================================================================
 
 from haystack import component
+from core.utils.json_io import write_json_atomic
 
 @component
 class CategorizationComponent:

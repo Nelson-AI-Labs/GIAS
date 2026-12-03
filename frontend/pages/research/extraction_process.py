@@ -11,11 +11,12 @@ from pathlib import Path
 import streamlit as st
 from core.utils.species_name_utils import standardize_species_name
 from functionalities.source_finding.pipeline import run_source_finding_pipeline
-from functionalities.source_finding.paginated_fetch import find_existing_source
+from functionalities.source_finding.paginated_fetch import find_existing_source, all_sources_key
 from functionalities.extraction.pipelines.standard_pipeline import run_source_extraction_pipeline, run_context_extraction_for_source
 from functionalities.extraction.pipelines.custom_pipeline import run_prompt_generation, run_custom_topic_extraction, generate_custom_search_terms
 from functionalities.extraction.utils.prompt_loader import prompt_exists
 from core.registries.topic_registry import StandardTopicRegistry
+from frontend.pages.research.research_state import ROUND_REQUEST_KEY
 
 
 def ensure_custom_prompt_exists(topic: str, species_name: str) -> bool:
@@ -65,26 +66,36 @@ def ensure_custom_prompt_exists(topic: str, species_name: str) -> bool:
 
 
 def show_run_research_button():
-    """Button to trigger research on selected topics, plus a Reset button for error recovery."""
+    """Run Research button. Also runs a queued round (from this button or from
+    Reset & retry): the click only queues it, so the rerun that runs it draws the
+    topic and filter controls above as disabled (#102)."""
     research_state = st.session_state.research_state
-    selected_count = len(research_state['selected_for_next_run'])
-    researched_topics = research_state.get('researched_topics', [])
+    request = st.session_state.get(ROUND_REQUEST_KEY)
 
-    button_disabled = selected_count == 0
+    if request is not None:
+        st.button("Searching…", type="primary", width="stretch", disabled=True, key="run_research_busy")
+        try:
+            with st.spinner("Searching for sources..."):
+                run_research_round(request["topics"], search_filters=request["search_filters"],
+                                   enable_caching=request["enable_caching"])
+        finally:
+            st.session_state.pop(ROUND_REQUEST_KEY, None)
+        if request["enable_caching"]:  # a Run Research round: uncheck its topics
+            research_state['selected_for_next_run'] = []
+            for topic in research_state['anchor_topics'] + research_state['custom_topics']:
+                st.session_state.pop(f"topic_checkbox_{topic}", None)
+        st.rerun()
+
+    selected_count = len(research_state['selected_for_next_run'])
     button_text = f"Run Research on {selected_count} Topic{'s' if selected_count != 1 else ''}" if selected_count > 0 else "Run Research"
 
-    if st.button(button_text, type="primary", width="stretch", disabled=button_disabled):
-        with st.spinner("Searching for sources..."):
-            search_filters = st.session_state.get("search_filters", {})
-            run_research_round(research_state['selected_for_next_run'].copy(), search_filters=search_filters)
-            # Uncheck all after completion
-            research_state['selected_for_next_run'] = []
-            # Clear checkbox widget states to reset them
-            for topic in research_state['anchor_topics'] + research_state['custom_topics']:
-                checkbox_key = f"topic_checkbox_{topic}"
-                if checkbox_key in st.session_state:
-                    del st.session_state[checkbox_key]
-            st.rerun()
+    if st.button(button_text, type="primary", width="stretch", disabled=selected_count == 0):
+        st.session_state[ROUND_REQUEST_KEY] = {
+            "topics": research_state['selected_for_next_run'].copy(),
+            "search_filters": st.session_state.get("search_filters", {}).copy(),
+            "enable_caching": True,
+        }
+        st.rerun()
 
     st.caption(
         "Select topics above and click **Run Research** to find an initial set of sources. "
@@ -129,9 +140,10 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                 normalized_topic_key = StandardTopicRegistry.normalize_topic_name(topic)
                 search_terms = StandardTopicRegistry.get_search_terms(normalized_topic_key)
 
-                if not search_terms:
-                    st.warning(f"No search terms found for topic '{topic}'. Skipping.")
-                    continue
+            # Custom topics can come back empty too (empty LLM reply, #44).
+            if not search_terms:
+                st.warning(f"No search terms found for topic '{topic}'. Skipping.")
+                continue
 
             # Mark topic as researched before the pipeline call so it's locked
             # even if the run errors out — Reset is the retry path.
@@ -179,7 +191,7 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                             existing['source_api'] = existing_api
                     else:
                         # New source — spread all pipeline fields, then add frontend-managed fields
-                        research_state['all_sources'][url] = {
+                        new_source = {
                             **source,
                             'id': str(uuid.uuid4()),
                             'title': source.get('title', 'No title'),
@@ -190,6 +202,8 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                             'uploaded_pdf': None,
                             'pdf_filename': None
                         }
+                        key = all_sources_key(new_source)
+                        research_state['all_sources'][key] = new_source
 
                         # Update research source count for this topic
                         # Defensive: ensure topic exists in topic_sources
@@ -203,7 +217,7 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
                                 'dashboard_card': None
                             }
 
-                        research_state['topic_sources'][topic]['research_source_urls'].append(url)
+                        research_state['topic_sources'][topic]['research_source_urls'].append(key)
                         research_state['topic_sources'][topic]['research_count'] += 1
 
                         # Recalculate total instead of incrementing to preserve dcp_count
@@ -225,14 +239,14 @@ def run_research_round(selected_topics, search_filters: dict = None, enable_cach
 
 def extract_single_topic(
     topic: str,
-    pdf_bytes: bytes,
-    source_metadata: dict,
+    document: dict,
     species_name: str,
     search_terms: list,
     universal_id: str,
     custom_topics: list,
     extracted_data_dir: Path = None,
     session_id: str = None,
+    synonym_list: list = None,
     progress_callback=None
 ) -> dict:
     """
@@ -242,36 +256,35 @@ def extract_single_topic(
 
     Args:
         topic: Topic key to extract
-        pdf_bytes: PDF content
-        source_metadata: Source metadata dict
+        document: The source's prepared document (standard_pipeline.prepare_document)
         species_name: Species name
         search_terms: Search terms used for this source
         universal_id: Universal species ID
         custom_topics: List of custom topic names (for routing to correct pipeline)
         extracted_data_dir: Pre-resolved session-specific extracted data directory
+        synonym_list: All valid name variants for this species (read on main thread)
 
     Returns:
         Dict with source_title, topic, status, fields_extracted, error, output_file
     """
-    source_title = source_metadata.get('title', 'Untitled')
+    source_title = document['source_metadata'].get('title', 'Untitled')
 
     try:
         if topic in custom_topics:
             result = run_custom_topic_extraction(
-                pdf_bytes=pdf_bytes,
-                source_metadata=source_metadata,
+                document=document,
                 custom_topic=topic,
                 species_name=species_name,
                 search_terms=search_terms,
                 universal_id=universal_id,
                 save_output=True,
                 extracted_data_dir=extracted_data_dir,
-                session_id=session_id
+                session_id=session_id,
+                synonym_list=synonym_list
             )
         else:
             result = run_source_extraction_pipeline(
-                pdf_bytes=pdf_bytes,
-                source_metadata=source_metadata,
+                document=document,
                 species_name=species_name,
                 research_topic=topic,
                 search_terms=search_terms,
@@ -279,6 +292,7 @@ def extract_single_topic(
                 save_output=True,
                 extracted_data_dir=extracted_data_dir,
                 session_id=session_id,
+                synonym_list=synonym_list,
                 progress_callback=progress_callback
             )
 

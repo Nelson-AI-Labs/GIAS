@@ -15,6 +15,7 @@ from typing import Optional, Dict, Any
 
 from core.utils.session_context import get_session_id
 from core.utils.cache_manager import get_cache_manager
+from core.utils.json_io import write_json_atomic
 
 # Guard: GC thread is started at most once per process lifetime.
 _GC_STARTED = False
@@ -245,8 +246,7 @@ def delete_source_cache(
                 store = json.load(f)
             if source_id in store:
                 del store[source_id]
-                with open(metadata_path, 'w', encoding='utf-8') as f:
-                    json.dump(store, f, indent=2, ensure_ascii=False)
+                write_json_atomic(metadata_path, store)
         except Exception as e:
             print(f"Error updating sources_metadata.json: {e}")
 
