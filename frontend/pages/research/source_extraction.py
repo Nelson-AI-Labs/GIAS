@@ -1264,6 +1264,9 @@ def _render_suggested_topics_section(source: dict, source_key: str, research_sta
 
     source_id = source.get('id')
     analysis_results = source.get('suggested_topics_analysis')
+    # The running extraction already has its topic list; changing topics or
+    # re-analyzing mid-run would show topics that are not being extracted (#102).
+    extracting = source.get('_extraction_status') == 'running'
 
     if analysis_results is None:
         return
@@ -1272,7 +1275,7 @@ def _render_suggested_topics_section(source: dict, source_key: str, research_sta
     if status == 'failed' or not analysis_results.get('has_structure', False):
         error_msg = analysis_results.get('error_message', 'Analysis failed')
         st.caption(f"Analysis: {error_msg}")
-        if st.button("Re-analyze", key=f"reanalyze_{source_id}"):
+        if st.button("Re-analyze", key=f"reanalyze_{source_id}", disabled=extracting):
             source['suggested_topics_analysis'] = None
             source.pop('pre_analysis_topics', None)
             source.pop('context_results', None)
@@ -1349,7 +1352,8 @@ def _render_suggested_topics_section(source: dict, source_key: str, research_sta
             f"{display_name} — *{confidence}*",
             key=checkbox_key,
             help=tooltip,
-            on_change=_make_callback(topic_key, source_key, checkbox_key)
+            on_change=_make_callback(topic_key, source_key, checkbox_key),
+            disabled=extracting,
         )
 
     # Locked base topics first, then AI suggestions — one unified 2-col grid.
